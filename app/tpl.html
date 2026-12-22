@@ -1,0 +1,216 @@
+<meta charset="UTF-8"> 
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        padding: 0;
+        color: #333;
+        background: #fff;
+    }
+    /* HEADER */
+    .header {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        padding: 15px 20px;
+        border-bottom: 2px solid #eee;
+        background: #fff;
+    }
+    .header img {
+        width: 140px;
+        height: auto;
+    }
+    /* NAVIGATION */
+    .nav {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+        padding: 12px;
+        background: #f9f9f9;
+        border-bottom: 1px solid #eee;
+    }
+    .nav a {
+        font-weight: bold;
+        text-decoration: none;
+        color: #333;
+        padding: 6px 14px;
+        border-radius: 20px;
+        transition: 0.3s;
+        font-size: 14px;
+        background: #fff;
+        border: 1px solid #ddd;
+    }
+    .nav a:hover {
+        background: #fb0034;
+        color: #fff;
+        border-color: #fb0034;
+    }
+    /* CONTENT BOX */
+    .main-container {
+        padding: 18px;
+        border: 1px solid #eee;
+        margin: 20px 10px;
+        background: #fff;
+        border-radius: 8px;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+    }
+    h1, h3 {
+        color: #222;
+        margin-bottom: 15px;
+    }
+    /* PRODUCT LAYOUT */
+    .product {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 18px;
+    }
+    .product img {
+        width: 100%;
+        max-width: 380px;
+        border-radius: 6px;
+    }
+    .description {
+        flex: 1;
+        font-size: 15px;
+        line-height: 1.6;
+        text-align: left;
+    }
+    .description h1 {
+        text-align: left;
+        font-size: 1.6rem;
+        margin-bottom: 15px;
+        color: #222;
+    }
+    .highlight {
+        color: #fb0034;
+        font-weight: bold;
+    }
+    ul {
+        padding-left: 18px;
+        margin-top: 8px;
+    }
+    ul li {
+        margin-bottom: 6px;
+    }
+    .cta-button {
+        display: inline-block;
+        background: #fb0034;
+        color: #fff;
+        padding: 12px 20px;
+        font-size: 16px;
+        text-decoration: none;
+        border-radius: 30px;
+        margin-top: 20px;
+        transition: 0.3s;
+        font-weight: bold;
+    }
+    .cta-button:hover {
+        background: #d6002b;
+    }
+    /* TABLE INFO */
+    .table-info {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+        font-size: 14px;
+    }
+    .table-info th, .table-info td {
+        padding: 10px 6px;
+        vertical-align: top;
+    }
+    .table-info th {
+        width: 35%;
+        text-align: left;
+        font-weight: bold;
+        color: #444;
+    }
+    /* FOOTER */
+    .footer {
+        text-align: center;
+        font-size: 13px;
+        color: #777;
+        border-top: 1px solid #eee;
+        padding: 15px 10px;
+        margin-top: 20px;
+    }
+    /* RESPONSIVE */
+    @media (min-width: 768px) {
+        .product {
+            flex-direction: row;
+            align-items: flex-start;
+        }
+        .description {
+            padding-left: 20px;
+        }
+    }
+</style>
+
+<!-- FISSO: header -->
+<div class="header">
+    <img src="https://www.topcolorstore.com/wp-content/uploads/2025/08/Progetto-senza-titolo.png" alt="Logo Negozio">
+</div>
+
+<!-- FISSO: menu categorie -->
+<div class="nav">
+    <a href="https://www.ebay.it/str/colorificiotopcolor/Preparazione/_i.html?store_cat=35128056017">Preparazione</a>
+    <a href="https://www.ebay.it/str/colorificiotopcolor/Verniciatura/_i.html?store_cat=35110421017">Verniciatura</a>
+    <a href="https://www.ebay.it/str/colorificiotopcolor/Spray/_i.html?store_cat=35127661017">Spray</a>
+    <a href="https://www.ebay.it/str/colorificiotopcolor/Falegnameria/_i.html?store_cat=35040500017">Falegnameria</a>
+    <a href="https://www.ebay.it/str/colorificiotopcolor/Lucidatura/_i.html?store_cat=35128378017">Lucidatura</a>
+    <a href="https://www.ebay.it/str/colorificiotopcolor/Cura-dellauto/_i.html?store_cat=35049955017">Cura Auto</a>
+</div>
+
+<!-- MAIN CONTENT -->
+<div class="main-container">
+    <div class="product">
+        <!-- VARIABILE: foto -->
+        <img src="{{IMMAGINE_URL}}" alt="{{TITOLO}}">
+
+        <!-- VARIABILE: titolo, descrizione e scheda tecnica. La descrizione si adatta al prodotto con queste sezioni OPZIONALI: apertura, punti di forza, disponibile in (varianti), tabella caratteristiche, come si usa, compatibilità, contenuto della confezione -->
+        <div class="description">
+            <h1>{{TITOLO}}</h1>
+
+            {{DESCRIZIONE}}
+
+            <a href="{{SCHEDA_TECNICA_URL}}" class="cta-button">📄 Scarica la Scheda Tecnica</a>
+        </div>
+    </div>
+</div>
+
+<!-- FISSO: spedizione e pagamento -->
+<div class="main-container">
+    <h3>Dettagli di Spedizione e Pagamento</h3>
+    <table class="table-info">
+        <tbody><tr>
+            <th>Pagamenti</th>
+            <td>
+                <ul>
+                    <li><strong>PayPal</strong> - Sicuro e veloce</li>
+                </ul>
+            </td>
+        </tr>
+        <tr>
+            <th>Spedizione</th>
+            <td>Entro <strong>24 ore lavorative</strong> con corriere GLS. Tracking incluso.</td>
+        </tr>
+        <tr>
+            <th>Fatturazione</th>
+            <td>Disponibile su richiesta con dati fiscali (Ragione sociale, P.IVA, Codice Destinatario).</td>
+        </tr>
+    </tbody></table>
+</div>
+
+<!-- FISSO: contatti -->
+<div class="main-container">
+    <h3>Domande?</h3>
+    <p>Scrivici tramite eBay: rispondiamo entro 24 ore.</p>
+</div>
+
+<!-- FISSO: footer -->
+<div class="footer">
+    © 2025. Tutti i diritti riservati.
+</div>

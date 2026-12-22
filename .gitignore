@@ -1,0 +1,11 @@
+# pacchetti installati e cache locali
+node_modules/
+.wrangler/
+# file generati (si rifanno con gli script build.sh)
+ponte/dist/
+app/topcolor-inserzioni.html
+# segreti: non vanno mai nel repository
+.env
+.env.*
+.dev.vars
+*.pem

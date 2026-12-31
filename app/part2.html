@@ -194,7 +194,7 @@ function ebayArgs(p){
   Object.keys(p.specs||{}).forEach(k=>{if(str(p.specs[k]))a.specifiche[k]=str(p.specs[k]);});
   if(p.brand)a.marca=p.brand;if(/^\d{8,14}$/.test(str(p.ean)))a.ean=str(p.ean);if(storeCatOf(p))a.categoria_negozio=storeCatOf(p).n;if(boArgs(p))a.proposte=boArgs(p);
   if(p.price!=null)a.prezzo=p.price;
-  if(hasV(p)){const dd=dimsOf(p);if(dd.length>1)a.nomi_varianti=dd;else a.nome_variante=dd[0];a.varianti=p.vars.map((v,i)=>{const vv=valsOf(p,v);const o={valore:vv.join(' / '),aspetti:Object.fromEntries(dd.map((n,k)=>[n,vv[k]])),sku:str(v.sku)||(a.sku+'-'+(i+1)),quantita:v.qty||0};if(v.price!=null)o.prezzo=v.price;if(/^https:\/\//.test(str(v.photo)))o.foto=str(v.photo);return o;});}
+  if(hasV(p)){const dd=dimsOf(p);if(dd.length>1)a.nomi_varianti=dd;else a.nome_variante=dd[0];a.varianti=p.vars.map((v,i)=>{const vv=valsOf(p,v);const o={valore:vv.join(' / '),aspetti:Object.fromEntries(dd.map((n,k)=>[n,vv[k]])),sku:str(v.sku)||(a.sku+'-'+(i+1)),quantita:v.qty||0};if(v.price!=null)o.prezzo=v.price;if(/^https:\/\//.test(str(v.photo)))o.foto=str(v.photo);if(/^\d{8,14}$/.test(str(v.ean)))o.ean=str(v.ean);return o;});}
   else a.quantita=p.qty||0;
   const ps=polId(e.ship),pp=polId(e.pay),pr=polId(e.ret);if(ps)a.policy_spedizione=ps;if(pp)a.policy_pagamento=pp;if(pr)a.policy_reso=pr;
   if(m&&m.name){a.produttore={nome:m.name};[['indirizzo','addr'],['citta','city'],['cap','cap'],['provincia','prov'],['paese','country'],['email','email'],['telefono','tel'],['sito','url']].forEach(([k,f])=>{if(str(m[f]))a.produttore[k]=str(m[f]);});}
@@ -556,9 +556,12 @@ function loadSamples(){
 
 /* ---------- importazione Excel/CSV ---------- */
 $('#fImp').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importFile(f);};
+// codici come 005 o 0123: Excel li salva come numeri (5, 123) con un formato che mostra gli zeri.
+// Qui tengo il testo come lo vedi nel foglio, così i codici colore restano uguali.
+function keepZeros(sh){Object.keys(sh).forEach(k=>{if(k[0]==='!')return;const c=sh[k];if(c&&c.t==='n'&&typeof c.w==='string'){const w=c.w.trim();if(/^0\d+$/.test(w)||/^\d{8,14}$/.test(w)&&String(c.v)!==w){c.t='s';c.v=w;}else if(/^\d{12,14}$/.test(w)){c.t='s';c.v=w;}}else if(c&&c.t==='n'&&Math.abs(c.v)>=1e11&&Number.isInteger(c.v)){c.t='s';c.v=String(c.v);c.w=c.v;}});}
 async function importFile(f){
   if(!window.XLSX){pMsg('Il lettore Excel non si è caricato: ricarica la pagina.','bad');return;}
-  let rows,aoa;try{const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const sh=wb.Sheets[wb.SheetNames[0]];aoa=XLSX.utils.sheet_to_json(sh,{header:1,defval:''});rows=XLSX.utils.sheet_to_json(sh,{defval:''});}catch(err){pMsg('Non riesco a leggere il file. Salvalo come .xlsx o .csv e riprova.','bad');return;}
+  let rows,aoa;try{const csv=/\.csv$/i.test(f.name);const wb=XLSX.read(await f.arrayBuffer(),{type:'array',raw:csv});const sh=wb.Sheets[wb.SheetNames[0]];keepZeros(sh);aoa=XLSX.utils.sheet_to_json(sh,{header:1,defval:''});rows=XLSX.utils.sheet_to_json(sh,{defval:''});}catch(err){pMsg('Non riesco a leggere il file. Salvalo come .xlsx o .csv e riprova.','bad');return;}
   if(!aoa.length){pMsg('Il file è vuoto.','bad');return;}
   const hi=aoa.findIndex(r=>r.some(c=>/^\*?action\s*\(/i.test(String(c)))&&r.some(c=>/^title$/i.test(String(c).trim())));
   if(hi>-1){const r=ebayFileImport(aoa,hi);renderAll();pMsg('File eBay «'+f.name+'»: '+plur(r.added,'1 inserzione nuova',r.added+' inserzioni nuove')+', '+plur(r.upd,'1 aggiornata',r.upd+' aggiornate')+', '+plur(r.vars,'1 variante',r.vars+' varianti')+'. Le trovi tra le «Pronte»: controllale e pubblicale.','ok');return;}
@@ -651,7 +654,7 @@ function doImport(rows,map,update,dry){
       parents.set(par.toLowerCase(),p);
       const lab=str(g(row,'variant'))||str(g(row,'color'))||str(g(row,'size'))||sku;
       const ex=p.vars.find(v=>(sku&&v.sku===sku)||v.label===lab);
-      const vo={label:lab,sku,qty:pn(g(row,'qty')),price:pn(g(row,'price')),photo:str(g(row,'photo')).split('|')[0]||''};
+      const vo={label:lab,sku,qty:pn(g(row,'qty')),price:pn(g(row,'price')),photo:str(g(row,'photo')).split('|')[0]||''};{const ve=str(g(row,'ean')).replace(/\D/g,'');if(/^\d{8,14}$/.test(ve))vo.ean=ve;}
       if(ex)Object.assign(ex,vo);else{p.vars.push(vo);vars++;}
       if(!p.varName||p.varName==='Colore'){p.varName=map.variant?map.variant:(map.color&&g(row,'color')?'Colore':'Formato');}
       sv(p);return;
@@ -699,7 +702,8 @@ function ebayFileImport(aoa,hi){
 const titleCase=t=>String(t||'').toLowerCase().replace(/(^|[\s\-/(])([a-zà-ù])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\b(Met|Mica|Pearl)\b/g,x=>x);
 function colorRows(rows){
   const col=(r,re)=>{const k=Object.keys(r).find(h=>re.test(String(h).trim()));return k!=null?str(r[k]):'';};
-  return rows.map(r=>({brand:col(r,/^(marchio|marca|brand|casa)/i),name:col(r,/nome\s*colore|colou?r\s*name/i),code:col(r,/codice\s*colore|colou?r\s*code/i),tipo:col(r,/^(tipo|type|finitura)/i)}))
+  return rows.map(r=>({brand:col(r,/^(marchio|marca|brand|casa)/i),name:col(r,/nome\s*colore|colou?r\s*name/i),code:col(r,/codice\s*colore|colou?r\s*code/i),tipo:col(r,/^(tipo|type|finitura)/i),
+    foto:col(r,/^(foto|immagin|image|picture|url\s*foto|link\s*foto)/i).split(/[|,;\s]+/).filter(u=>/^https:\/\//i.test(u)),ean:col(r,/^(ean|gtin|barcode|codice\s*a\s*barre)/i).replace(/\D/g,''),qty:pn(col(r,/^(quantit|qta|qtà|giacenza|stock|disponibil)/i)),prezzo:pn(col(r,/^(prezzo|price)/i))}))
     .filter(r=>r.name&&r.code&&!/^marchio$/i.test(r.brand)&&!/^nome colore$/i.test(r.name));
 }
 const skuP=v=>String(v).toUpperCase().replace(/[^A-Z0-9]+/g,'').slice(0,12);
@@ -735,6 +739,7 @@ function colorDialog(fname,rows){
       {label:'Il file',render:(b,upd)=>{
         const g=el('div','wstats');g.append(wStat(all.length,'colori trovati','ok'),wStat(brands.length===1?titleCase(brands[0]):brands.length,brands.length===1?'marca auto':'marche auto: '+brands.map(titleCase).join(', ')),wStat(tipi.length,tipi.length===1?'tipo di colore':'tipi: '+Object.entries(cnt).map(([t,n])=>n+' '+t).join(', ')));
         if(skipped>0)g.append(wStat(skipped,plur(skipped,'riga senza codice o nome: la salto','righe senza codice o nome: le salto'),'warn'));
+        {const nf2=all.filter(r=>r.foto.length).length,ne=all.filter(r=>/^\d{8,14}$/.test(r.ean)).length;if(nf2)g.append(wStat(nf2,'colori con la loro foto: la metto su ogni variante','ok'));if(ne)g.append(wStat(ne,'colori con il loro EAN','ok'));}
         if(dupN>0)g.append(wStat(dupN,plur(dupN,'codice ripetuto: lo distinguo con (2)','codici ripetuti: li distinguo con (2), (3)…'),'warn'));
         b.append(g);
         if(tipiAll.length>1){const tw=el('div','wtipi');tw.append(el('h3','','Quali tipi metti in vendita?'));const r=el('div','row');tipiAll.forEach(t=>{const l=el('label','chip-chk');const c=document.createElement('input');c.type='checkbox';c.checked=!excl.has(t);c.onchange=()=>{if(c.checked)excl.delete(t);else excl.add(t);if(excl.size===tipiAll.length){excl.delete(t);c.checked=true;}reList();upd();};l.append(c,t+' ('+cnt[t]+')');r.append(l);});tw.append(r);b.append(tw);}
@@ -768,7 +773,7 @@ function colorDialog(fname,rows){
         nmF.append(exE,el('div','wex','{MARCA} diventa la marca auto del file, {FORMATO} il formato.'));b.append(nmF);
         const g=el('div','grid');g.append(inp('Tipo di prodotto',C.tipo,v=>{C.tipo=v;saveSet();}),inp('Marca della vernice',C.marca,v=>{C.marca=v;saveSet();},{ph:'Facoltativa'}),inp('ID categoria eBay',C.cat,v=>{C.cat=v.trim();saveSet();},{ph:'vuoto = '+D.set.ebay.cat}));
         {const sf=el('label','field');sf.append(el('span','','Categoria del tuo negozio'));const ss=document.createElement('select');ss.append(new Option('— nessuna —',''));storeCats().forEach(c=>ss.append(new Option(c.n,c.n)));ss.value=C.storeCat||'';ss.onchange=()=>{C.storeCat=ss.value;saveSet();};sf.append(ss);g.append(sf);}
-        b.append(g,inp('Link delle foto (https, separati da |)',C.foto,v=>{C.foto=v.trim();saveSet();},{ph:'https://www.topcolorstore.com/…/spray.jpg'}));
+        b.append(g,inp('Link delle foto (https, separati da |)',C.foto,v=>{C.foto=v.trim();saveSet();},{ph:all.some(r=>r.foto.length)?'Vuoto = uso le foto dei colori del file':'https://www.topcolorstore.com/…/spray.jpg'}));
         const d=el('details','wsum');d.append(el('summary','','Testi con l\'AI'));const ai=el('label','chk');const ac=document.createElement('input');ac.type='checkbox';ac.checked=C.ai!==false&&!!AI;ac.disabled=!AI;ac.onchange=()=>{C.ai=ac.checked;saveSet();};ai.append(ac,AI?'Scrivi subito titolo, descrizione e specifiche con l\'AI':'L\'AI non è disponibile in questa vista');d.append(ai,inp('Indicazioni per l\'AI',C.note,v=>{C.note=v;saveSet();}));d.open=true;b.append(d);
         b.append(el('p','hint','Le trovi poi nel Catalogo. Se rifai la stessa cartella, aggiorno queste inserzioni invece di crearne di nuove.'));
       }}
@@ -795,8 +800,9 @@ function buildColorListings(list,C,fs,dry){
         p.extra=Object.assign({},p.extra,{'marca auto':B,'colori disponibili':ch.length+' colori originali '+B+(chunks.length>1?' (codici da '+ch[0].code+' a '+ch[ch.length-1].code+')':''),'formati disponibili':fl,'tipi di colore':[...new Set(ch.map(r=>r.tipo).filter(Boolean))].join(', '),'come scegliere':'il codice colore si trova sulla targhetta del veicolo o sul libretto'});
         const old=new Map(p.vars.map(v=>[v.sku,v]));const seen=new Set();const out=[];
         ch.forEach(r=>{let cl=colLab(r),k=cl,n=2;while(seen.has(k.toLowerCase()))k=cl.slice(0,60)+' ('+n+++')';seen.add(k.toLowerCase());
-          fs.forEach(fo=>{const sku=(base+'-'+skuPart(r.code)+'-'+skuPart(fo.n)).slice(0,50);const o=old.get(sku);out.push({label:k+' / '+fo.n,attrs:{Colore:k,Formato:fo.n},sku,qty:o&&o.qty!=null?o.qty:(C.qty||10),price:priceOf(fo,r)??null,photo:''});});});
+          fs.forEach(fo=>{const sku=(base+'-'+skuPart(r.code)+'-'+skuPart(fo.n)).slice(0,50);const o=old.get(sku);out.push({label:k+' / '+fo.n,attrs:{Colore:k,Formato:fo.n},sku,qty:r.qty!=null?r.qty:o&&o.qty!=null?o.qty:(C.qty||10),price:(fs.length===1&&r.prezzo!=null?r.prezzo:priceOf(fo,r))??null,photo:r.foto[0]||'',ean:fs.length===1&&/^\d{8,14}$/.test(r.ean)?r.ean:''});});});
         const ss=new Set();out.forEach(v=>{let s2=v.sku,n=2;while(ss.has(s2))s2=v.sku.slice(0,46)+'-'+n++;v.sku=s2;ss.add(s2);});
+        if(!str(C.foto)){const fv=[...new Set(ch.flatMap(r=>r.foto))].slice(0,12);if(fv.length)p.photo=fv.join('|');}
         p.vars=out;const ps=out.map(v=>v.price).filter(x=>x!=null);p.price=ps.length?Math.min(...ps):null;p.published=false;if(!dry)save(p);made.push(p);});
     });
     return made;
@@ -815,7 +821,8 @@ function buildColorListings(list,C,fs,dry){
         p.vars=ch.map(r=>{let lab=(str(r.code)+' - '+titleCase(r.name)).slice(0,65);let k=lab,n=2;while(seen.has(k.toLowerCase())){k=lab.slice(0,60)+' ('+n+++')';}seen.add(k.toLowerCase());
           const tp=r.tipo||'Senza tipo';const pr=fo.prezzi[tp]!=null?fo.prezzi[tp]:Object.values(fo.prezzi).find(x=>x!=null);
           const sku=(base+'-'+skuPart(r.code)).slice(0,50);const o=old.get(sku);
-          return {label:k.replace(/[;|=]/g,' '),sku,qty:o&&o.qty!=null?o.qty:(C.qty||10),price:pr==null?null:pr,photo:''};});
+          return {label:k.replace(/[;|=]/g,' '),sku,qty:r.qty!=null?r.qty:o&&o.qty!=null?o.qty:(C.qty||10),price:r.prezzo!=null?r.prezzo:pr==null?null:pr,photo:r.foto[0]||'',ean:/^\d{8,14}$/.test(r.ean)?r.ean:''};});
+        if(!str(C.foto)){const fv=[...new Set(ch.flatMap(r=>r.foto))].slice(0,12);if(fv.length)p.photo=fv.join('|');}
         // SKU unici anche con codici ripetuti
         const ss=new Set();p.vars.forEach((v,i)=>{let s2=v.sku,n=2;while(ss.has(s2))s2=v.sku.slice(0,46)+'-'+n++;v.sku=s2;ss.add(s2);});
         const ps=p.vars.map(v=>v.price).filter(x=>x!=null);p.price=ps.length?Math.min(...ps):null;
@@ -1730,12 +1737,12 @@ function buildEd(){
       const nv=inp('Nome della variante (per due tipi di variante scrivi «Colore / Formato»)',p.varName,v=>{const old=dimsOf(p);p.vars.forEach(x=>{if(!x.attrs){const vv=valsOf(p,x);x.attrs=Object.fromEntries(old.map((n,k)=>[n,vv[k]]));}});p.varName=v;const nd=dimsOf(p);p.vars.forEach(x=>{const a={};nd.forEach((n,k)=>{a[n]=x.attrs[n]!=null?x.attrs[n]:(x.attrs[old[k]]||'');});x.attrs=a;x.label=nd.map(n=>a[n]).join(' / ');});upd();},{ph:'Colore, oppure Colore / Formato'});
       nv.querySelector('input').onchange=()=>vBuild();vt.append(nv);
       const dd=dimsOf(p);if(p.vars.length>250)vt.append(el('p','hint','Attenzione: '+p.vars.length+' varianti, eBay ne accetta 250.'));
-      const t=document.createElement('table');const h=document.createElement('tr');[...dd,'SKU','Quantità','Prezzo € (vuoto = principale)','Foto https',''].forEach(x=>h.append(el('th','',x)));t.append(h);
+      const t=document.createElement('table');const h=document.createElement('tr');[...dd,'SKU','EAN','Quantità','Prezzo € (vuoto = principale)','Foto https',''].forEach(x=>h.append(el('th','',x)));t.append(h);
       p.vars.forEach((v,i)=>{const tr=document.createElement('tr');
         const vv=valsOf(p,v);dd.forEach((n,k)=>{const td=document.createElement('td');const ii=document.createElement('input');ii.type='text';ii.value=vv[k];ii.setAttribute('aria-label',n+' variante '+(i+1));ii.oninput=()=>{if(!v.attrs)v.attrs=Object.fromEntries(dd.map((m,j)=>[m,valsOf(p,v)[j]]));v.attrs[n]=ii.value;v.label=dd.map(m=>v.attrs[m]).join(' / ');upd();};td.append(ii);tr.append(td);});
         const cell=(k,dec)=>{const td=document.createElement('td');const ii=document.createElement('input');ii.type='text';if(dec)ii.inputMode='decimal';ii.value=v[k]==null?'':(dec?nf(v[k]):v[k]);ii.setAttribute('aria-label',k+' variante '+(i+1));ii.oninput=()=>{v[k]=dec?pn(ii.value):ii.value;upd();};td.append(ii);return td;};
         const x=document.createElement('td');const xb=el('button','btn sm ghost','✕');xb.type='button';xb.setAttribute('aria-label','Rimuovi variante');xb.onclick=()=>{p.vars.splice(i,1);upd();vBuild();buildQty();};x.append(xb);
-        tr.append(cell('sku'),cell('qty',true),cell('price',true),cell('photo'),x);t.append(tr);});
+        tr.append(cell('sku'),cell('ean'),cell('qty',true),cell('price',true),cell('photo'),x);t.append(tr);});
       vt.append(t);
     }
     const ab=el('button','btn sm','+ Aggiungi variante');ab.type='button';ab.onclick=()=>{p.vars.push({label:'',sku:'',qty:null,price:null,photo:'',attrs:Object.fromEntries(dimsOf(p).map(n=>[n,'']))});upd();vBuild();buildQty();};vt.append(ab);

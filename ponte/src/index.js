@@ -28,7 +28,7 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
-const VERSION = '1.13.0';
+const VERSION = '1.14.0';
 
 /* ---------------- utilità ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -99,7 +99,12 @@ async function appToken(env) {
 
 class EbayError extends Error {
   constructor(status, body) {
-    const errs = (body && (body.errors || body.warnings)) || [];
+    let errs = (body && (body.errors || body.warnings)) || [];
+    // le chiamate «bulk» quando falliscono tutte rispondono 400 con gli errori dentro «responses»
+    if (!errs.length && body && Array.isArray(body.responses)) {
+      const bad = body.responses.filter((x) => x.statusCode >= 300 && x.errors && x.errors.length);
+      if (bad.length) errs = bad[0].errors.map((e) => ({ ...e, message: (bad[0].sku ? 'SKU ' + bad[0].sku + ': ' : '') + (e.message || '') + (bad.length > 1 ? ' (e altre ' + (bad.length - 1) + ')' : '') }));
+    }
     const msg = errs.length
       ? errs.map((e) => (e.message || '') + (e.longMessage && e.longMessage !== e.message ? ' — ' + e.longMessage : '') + (e.parameters ? ' [' + e.parameters.map((p) => p.name + '=' + p.value).join(', ') + ']' : '')).join(' | ')
       : 'HTTP ' + status;
@@ -136,6 +141,13 @@ async function getConf(env) {
 }
 
 /* ---------------- logica eBay ---------------- */
+// eBay accetta al massimo 4000 caratteri nella descrizione del singolo articolo: lì va il testo semplice,
+// la descrizione HTML completa va nell'offerta (o nel gruppo, per le varianti)
+function testoBreve(html, alt) {
+  return String(html || '').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 3900) || alt;
+}
+
 function aspectsOf(specs, extra) {
   const a = {};
   Object.entries(specs || {}).forEach(([k, v]) => {
@@ -216,7 +228,7 @@ async function pubblica(env, p) {
 
   if (!varianti.length) {
     if (p.prezzo == null) throw new Error('Manca il prezzo.');
-    const product = { title: p.titolo, description: p.descrizione_html, imageUrls: foto.slice(0, 24), aspects: aspectsOf(p.specifiche) };
+    const product = { title: p.titolo, description: testoBreve(p.descrizione_html, p.titolo), imageUrls: foto.slice(0, 24), aspects: aspectsOf(p.specifiche) };
     if (p.marca) product.brand = p.marca;
     if (p.ean && /^\d{8,14}$/.test(p.ean)) product.ean = [p.ean];
     await ebay(env, 'PUT', `/sell/inventory/v1/inventory_item/${enc(p.sku)}`, {
@@ -253,7 +265,7 @@ async function pubblica(env, p) {
       v, sku, qty, prezzo,
       item: {
         sku, locale: 'it_IT', condition,
-        product: { title: p.titolo, description: p.descrizione_html, imageUrls: vfoto, aspects: { ...common, ...Object.fromEntries(nomi.map((n) => [n, [String(aspOf(v)[n]).slice(0, 65)]])) }, ...(p.marca ? { brand: p.marca } : {}) },
+        product: { title: p.titolo, description: testoBreve(p.descrizione_html, p.titolo), imageUrls: vfoto, aspects: { ...common, ...Object.fromEntries(nomi.map((n) => [n, [String(aspOf(v)[n]).slice(0, 65)]])) }, ...(p.marca ? { brand: p.marca } : {}) },
         availability: { shipToLocationAvailability: { quantity: qty } },
       },
     };

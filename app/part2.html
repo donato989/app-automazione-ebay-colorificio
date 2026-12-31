@@ -230,7 +230,10 @@ async function publishOne(p,o){
     p.ebaySync=Date.now();save(p);return {esito:'aggiornata'};
   }
   if(!p.sku){p.sku='TC-'+p.id.slice(-8).toUpperCase();}
-  const r=await bridge('pubblica_inserzione',ebayArgs(p));
+  const args=ebayArgs(p);let r;
+  try{r=await bridge('pubblica_inserzione',args);}
+  catch(e){const m=String(e&&e.message||'');if(!(e&&e.code==='server_unavailable')&&!/time.?out|timed|network|fetch|temporane|50[0234]|riprova/i.test(m))throw e;
+    toast('Il collegamento con eBay si è interrotto: riprovo…','','pub1');await new Promise(z=>setTimeout(z,4000));r=await bridge('pubblica_inserzione',args);toast('Fatto al secondo tentativo.','ok','pub1');}
   await scVarianti(p,r);
   p.published=true;if(r&&r.listingId)p.ebayId=String(r.listingId);if(r&&/^https:\/\/www\.ebay\.it\//.test(r.link||''))p.ebayLink=r.link;p.ebaySync=Date.now();save(p);return r;
 }
@@ -2080,6 +2083,12 @@ $('#bXlsTpl').onclick=async()=>{
   const ok=await saveFile('modello-prodotti-topcolor.xlsx',new Uint8Array(XLSX.write(wb,{type:'array',bookType:'xlsx'})),$('#dMsg'));if(ok)dMsg('Modello salvato. Le righe con «Codice padre» diventano varianti della stessa inserzione.','ok');
 };
 
+/* ---------- tema chiaro / scuro ---------- */
+const TH_IC={auto:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>',light:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',dark:'<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>'};
+const TH_L={auto:'Automatico',light:'Chiaro',dark:'Scuro'};
+function applyTheme(t){try{localStorage.setItem('topcolor.theme',t);}catch(e){}if(t==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme',t);const b=$('#thBtn');if(b){b.innerHTML=TH_IC[t]+'<span class="tl">'+TH_L[t]+'</span>';b.title='Tema: '+TH_L[t]+' (tocca per cambiare)';}}
+{let t='auto';try{t=localStorage.getItem('topcolor.theme')||'auto';}catch(e){}if(!TH_L[t])t='auto';applyTheme(t);
+  $('#thBtn').onclick=()=>{const cur=document.documentElement.getAttribute('data-theme')||'auto';const order=['auto','light','dark'];const nx=order[(order.indexOf(cur)+1)%3];applyTheme(nx);toast('Tema: '+TH_L[nx]+(nx==='auto'?' (segue il telefono o il computer)':''),'ok','th');};}
 fillSettings();renderAll();calc();renderOggi(true);
 })();
 </script>

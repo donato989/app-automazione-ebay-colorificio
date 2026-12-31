@@ -28,7 +28,7 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
-const VERSION = '1.17.0';
+const VERSION = '1.18.0';
 
 /* ---------------- utilità ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -854,14 +854,18 @@ const TOOLS = [
       let u;
       try { u = new URL(String(a.url)); } catch { throw new Error('Link non valido.'); }
       if (u.protocol !== 'https:') throw new Error('Il link deve iniziare con https://');
-      const r = await fetch(u.toString(), { headers: { Accept: 'image/*' }, redirect: 'follow' });
-      if (!r.ok) throw new Error('Il sito della foto ha risposto ' + r.status);
-      const type = (r.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-      if (!/^image\/(jpeg|png|gif|webp)$/.test(type)) throw new Error('Il link non è una foto JPG, PNG, GIF o WEBP.');
-      const len = parseInt(r.headers.get('Content-Length') || '0', 10);
-      if (len > 1.5e6) throw new Error('Foto troppo grande per l\'anteprima (oltre 1,5 MB).');
-      const buf = new Uint8Array(await r.arrayBuffer());
-      if (buf.length > 1.5e6) throw new Error('Foto troppo grande per l\'anteprima (oltre 1,5 MB).');
+      // alcuni siti (es. WordPress con protezioni) rifiutano le richieste senza un browser: ci presentiamo come tale
+      const H = { Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', Referer: u.origin + '/', 'Accept-Language': 'it-IT,it;q=0.9' };
+      const get = async (url) => { const r = await fetch(url, { headers: H, redirect: 'follow' }); if (!r.ok) return { err: 'Il sito della foto ha risposto ' + r.status };
+        const type = (r.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+        if (!/^image\/(jpeg|png|gif|webp)$/.test(type)) return { err: 'Il link non è una foto JPG, PNG, GIF o WEBP.' };
+        const buf = new Uint8Array(await r.arrayBuffer()); if (buf.length > 1.5e6) return { err: 'Foto troppo grande per l\'anteprima (oltre 1,5 MB).', big: true };
+        return { buf, type }; };
+      let got = await get(u.toString());
+      // riserva: servizio pubblico di ridimensionamento (gestisce anche foto pesanti e siti che bloccano)
+      if (got.err) { const alt = await get('https://wsrv.nl/?url=' + encodeURIComponent(u.toString()) + '&w=800&h=800&fit=inside&output=jpg&q=82').catch(() => ({ err: 'x' })); if (!alt.err) got = alt; }
+      if (got.err) throw new Error(got.err);
+      const { buf, type } = got;
       let bin = '';
       for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
       return { __image: { data: btoa(bin), mimeType: type }, byte: buf.length };

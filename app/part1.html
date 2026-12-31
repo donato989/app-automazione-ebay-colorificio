@@ -470,7 +470,7 @@ button.tile:hover{border-color:var(--line2);background:var(--surface2)}
 #v-prodotti .vhead h1,#v-impo .vhead h1{margin-right:4px}
 @media(max-width:760px){
   .vhead h1{font-size:24px}
-  .tabs{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
   .tabs button[data-v="analisi"],.tabs button[data-v="impo"]{display:none}
   .tile{min-height:112px;padding:14px}.tile .tn{font-size:32px}
   .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -741,6 +741,11 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
   .wfmt td{padding:4px}
 }
 
+/* interruttore tema */
+.thbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.thbtn:hover{background:var(--surface2)}
+.thbtn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+@media(max-width:760px){.thbtn .tl{display:none}.thbtn{padding:6px 8px}}
 /* scheda: problemi cliccabili, foto, prossimo */
 .qc .qgo{display:block;text-align:left;background:none;border:0;padding:6px 8px;margin:0 -8px;border-radius:8px;font-size:14px;line-height:1.4;cursor:pointer}
 .qc .qgo.e{color:var(--bad)}.qc .qgo.w{color:var(--warn)}
@@ -787,7 +792,7 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
     <button role="tab" data-v="analisi" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Analisi</span></button>
     <button role="tab" data-v="impo" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Impostazioni</span></button>
     <button type="button" class="tmore" id="tMore" aria-haspopup="menu" aria-selected="false"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg><span>Altro</span></button>
-  </nav>
+  </nav><button type="button" class="thbtn" id="thBtn" aria-label="Tema chiaro o scuro" title="Tema chiaro o scuro"></button>
 </div>
   <div class="fan-strip" aria-hidden="true"><i style="background:#f3e9d2"></i><i style="background:#f2c400"></i><i style="background:#ef8a00"></i><i style="background:#d4002c"></i><i style="background:#8c1d40"></i><i style="background:#6b3fa0"></i><i style="background:#1f5fa8"></i><i style="background:#1d8fb8"></i><i style="background:#2e9a4b"></i><i style="background:#6b7b2a"></i><i style="background:#7a4a2a"></i><i style="background:#6e7378"></i><i style="background:#1c1c1c"></i></div>
 </header>

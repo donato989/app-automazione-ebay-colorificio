@@ -28,7 +28,7 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 
 /* ---------------- utilità ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -230,7 +230,7 @@ async function pubblica(env, p) {
     if (p.prezzo == null) throw new Error('Manca il prezzo.');
     const product = { title: p.titolo, description: testoBreve(p.descrizione_html, p.titolo), imageUrls: foto.slice(0, 24), aspects: aspectsOf(p.specifiche) };
     if (p.marca) product.brand = p.marca;
-    if (p.ean && /^\d{8,14}$/.test(p.ean)) product.ean = [p.ean];
+    product.ean = [p.ean && /^\d{8,14}$/.test(p.ean) ? p.ean : 'Non applicabile'];
     await ebay(env, 'PUT', `/sell/inventory/v1/inventory_item/${enc(p.sku)}`, {
       condition, product, availability: { shipToLocationAvailability: { quantity: Math.max(0, parseInt(p.quantita || 0, 10)) } },
     });
@@ -265,7 +265,7 @@ async function pubblica(env, p) {
       v, sku, qty, prezzo,
       item: {
         sku, locale: 'it_IT', condition,
-        product: { title: p.titolo, description: testoBreve(p.descrizione_html, p.titolo), imageUrls: vfoto, aspects: { ...common, ...Object.fromEntries(nomi.map((n) => [n, [String(aspOf(v)[n]).slice(0, 65)]])) }, ...(p.marca ? { brand: p.marca } : {}) },
+        product: { title: p.titolo, description: testoBreve(p.descrizione_html, p.titolo), imageUrls: vfoto, aspects: { ...common, ...Object.fromEntries(nomi.map((n) => [n, [String(aspOf(v)[n]).slice(0, 65)]])) }, ...(p.marca ? { brand: p.marca } : {}), ean: [/^\d{8,14}$/.test(String(v.ean || '')) ? String(v.ean) : 'Non applicabile'] },
         availability: { shipToLocationAvailability: { quantity: qty } },
       },
     };
@@ -495,7 +495,7 @@ const TOOLS = [
       produttore: S({ nome: str(''), indirizzo: str(''), citta: str(''), cap: str(''), provincia: str(''), paese: str('Codice paese, es. IT'), email: str(''), telefono: str(''), sito: str('') }),
       nome_variante: str('Nome della variante, es. Colore (una sola dimensione)'),
       nomi_varianti: { type: 'array', items: { type: 'string' }, description: 'Per varianti su più dimensioni, es. ["Colore","Formato"]' },
-      varianti: { type: 'array', items: S({ valore: str('es. Rosso RAL 3020'), aspetti: { type: 'object', additionalProperties: { type: 'string' }, description: 'Valori per dimensione, es. {"Colore":"Rosso","Formato":"400 ml"}' }, sku: str(''), quantita: num(''), prezzo: num(''), foto: str('link https') }) },
+      varianti: { type: 'array', items: S({ valore: str('es. Rosso RAL 3020'), aspetti: { type: 'object', additionalProperties: { type: 'string' }, description: 'Valori per dimensione, es. {"Colore":"Rosso","Formato":"400 ml"}' }, sku: str(''), quantita: num(''), prezzo: num(''), foto: str('link https'), ean: str('EAN del singolo colore, se c\'è') }) },
       policy_spedizione: str('ID policy (vuoto = quella configurata)'),
       policy_pagamento: str('ID policy (vuoto = quella configurata)'),
       policy_reso: str('ID policy (vuoto = quella configurata)'),

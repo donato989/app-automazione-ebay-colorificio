@@ -28,7 +28,7 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
-const VERSION = '1.15.0';
+const VERSION = '1.16.0';
 
 /* ---------------- utilità ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -129,7 +129,8 @@ async function ebay(env, method, path, body, opt = {}) {
   const text = await r.text();
   let j = null;
   try { j = text ? JSON.parse(text) : null; } catch { j = { raw: text.slice(0, 500) }; }
-  if (!r.ok && !(opt.ok404 && r.status === 404)) throw new EbayError(r.status, j);
+  // le chiamate «bulk» rispondono 400 anche quando ogni riga ha il suo esito: le righe le controlla chi chiama
+  if (!r.ok && !(opt.ok404 && r.status === 404) && !(opt.bulk && r.status < 500 && j && Array.isArray(j.responses))) throw new EbayError(r.status, j);
   if (opt.headers) return { body: j, location: r.headers.get('Location') || '' };
   return r.status === 404 ? null : j;
 }
@@ -277,7 +278,7 @@ async function pubblica(env, p) {
   const inPool = async (list, fn) => { const out = []; for (let i = 0; i < list.length; i += 3) out.push(...(await Promise.all(list.slice(i, i + 3).map(fn)))); return out; };
   // 1) articoli
   await inPool(chunks(rows), async (ch) => {
-    const j = await ebay(env, 'POST', '/sell/inventory/v1/bulk_create_or_replace_inventory_item', { requests: ch.map((r) => r.item) });
+    const j = await ebay(env, 'POST', '/sell/inventory/v1/bulk_create_or_replace_inventory_item', { requests: ch.map((r) => r.item) }, { bulk: true });
     const bad = (j.responses || []).filter((x) => x.statusCode >= 300);
     if (bad.length) throw new Error('Variante «' + nameOf(bad[0].sku) + '»: ' + errOf(bad[0]) + (bad.length > 1 ? ' (e altre ' + (bad.length - 1) + ')' : ''));
   });
@@ -286,7 +287,7 @@ async function pubblica(env, p) {
   await inPool(chunks(rows), async (ch) => {
     const j = await ebay(env, 'POST', '/sell/inventory/v1/bulk_create_offer', {
       requests: ch.map((r) => ({ sku: r.sku, marketplaceId: MARKET, format: 'FIXED_PRICE', ...offerBase, availableQuantity: r.qty, pricingSummary: { price: money(r.prezzo) } })),
-    });
+    }, { bulk: true });
     for (const x of j.responses || []) {
       if (x.statusCode < 300) continue;
       const ex = (x.errors || []).find((e) => e.errorId === 25002 || /already exists/i.test(e.message || ''));
@@ -301,9 +302,11 @@ async function pubblica(env, p) {
       for (const e of esistenti) if (e.offerId) await ebay(env, 'PUT', `/sell/inventory/v1/offer/${enc(e.offerId)}`, { ...offerBase, availableQuantity: e.row.qty, pricingSummary: { price: money(e.row.prezzo) } });
     } else {
       for (const ch of chunks(esistenti.filter((e) => e.offerId))) {
-        await ebay(env, 'POST', '/sell/inventory/v1/bulk_update_price_quantity', {
+        const j = await ebay(env, 'POST', '/sell/inventory/v1/bulk_update_price_quantity', {
           requests: ch.map((e) => ({ sku: e.row.sku, shipToLocationAvailability: { quantity: e.row.qty }, offers: [{ offerId: e.offerId, availableQuantity: e.row.qty, price: money(e.row.prezzo) }] })),
-        });
+        }, { bulk: true });
+        const bad = (j.responses || []).filter((x) => x.statusCode >= 300);
+        if (bad.length) throw new Error('Variante «' + nameOf(bad[0].sku) + '»: ' + errOf(bad[0]) + (bad.length > 1 ? ' (e altre ' + (bad.length - 1) + ')' : ''));
       }
     }
   }

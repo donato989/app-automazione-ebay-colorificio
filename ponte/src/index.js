@@ -28,7 +28,7 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
-const VERSION = '1.16.0';
+const VERSION = '1.17.0';
 
 /* ---------------- utilità ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -528,6 +528,34 @@ const TOOLS = [
       }
       const j = await ebay(env, 'POST', '/sell/inventory/v1/bulk_update_price_quantity', { requests });
       return (j.responses || []).map((x) => ({ sku: x.sku, esito: x.statusCode === 200 ? 'ok' : 'errore', errori: (x.errors || []).map((e) => e.message) }));
+    },
+  },
+  {
+    name: 'categoria_negozio_varianti',
+    description: "Sposta un'inserzione con varianti creata con questo ponte in un'altra categoria del negozio eBay. Lavora 20 varianti per volta: richiamalo con «da» uguale al valore «prossimo» finché «finito» è true; all'ultimo giro aggiorna l'inserzione online.",
+    inputSchema: S({ sku: str('SKU del prodotto padre (gruppo)'), categoria_negozio: str('Percorso della categoria, es. Spray/Vernice Spray'), da: num('Da quale variante partire (0 la prima volta)') }, ['sku', 'categoria_negozio']),
+    run: async (env, a) => {
+      const g = await ebay(env, 'GET', `/sell/inventory/v1/inventory_item_group/${enc(a.sku)}`, undefined, { ok404: true });
+      if (!g || !Array.isArray(g.variantSKUs)) throw new Error('Nessuna inserzione con varianti con SKU ' + a.sku + '.');
+      const cat = '/' + String(a.categoria_negozio).replace(/^\/+/, '');
+      const da = Math.max(0, parseInt(a.da || 0, 10));
+      const parte = g.variantSKUs.slice(da, da + 20);
+      const KEEP = ['availableQuantity', 'categoryId', 'listingDescription', 'listingPolicies', 'merchantLocationKey', 'pricingSummary', 'quantityLimitPerBuyer', 'tax', 'listingDuration', 'includeCatalogProductDetails', 'hideBuyerDetails', 'lotSize', 'charity', 'regulatory', 'secondaryCategoryId', 'listingStartDate'];
+      let fatte = 0;
+      await Promise.all(parte.map(async (sku) => {
+        const o = await offerFor(env, sku);
+        if (!o) return;
+        if ((o.storeCategoryNames || []).join() === cat) { fatte++; return; }
+        const body = Object.fromEntries(KEEP.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+        body.storeCategoryNames = [cat];
+        await ebay(env, 'PUT', `/sell/inventory/v1/offer/${enc(o.offerId)}`, body);
+        fatte++;
+      }));
+      const prossimo = da + parte.length;
+      const finito = prossimo >= g.variantSKUs.length;
+      let pub = null;
+      if (finito) pub = await ebay(env, 'POST', '/sell/inventory/v1/offer/publish_by_inventory_item_group', { inventoryItemGroupKey: a.sku, marketplaceId: MARKET });
+      return { aggiornate: fatte, da, prossimo, totale: g.variantSKUs.length, finito, listingId: pub && pub.listingId, avvisi: pub && pub.warnings };
     },
   },
   {

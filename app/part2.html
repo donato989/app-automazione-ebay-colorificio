@@ -200,6 +200,16 @@ function ebayArgs(p){
   if(m&&m.name){a.produttore={nome:m.name};[['indirizzo','addr'],['citta','city'],['cap','cap'],['provincia','prov'],['paese','country'],['email','email'],['telefono','tel'],['sito','url']].forEach(([k,f])=>{if(str(m[f]))a.produttore[k]=str(m[f]);});}
   return a;
 }
+// con più di 10 varianti il ponte aggiorna solo prezzo e quantità delle offerte che esistono già:
+// se la categoria del negozio è cambiata, la sposto a gruppi di 20 con lo strumento apposito
+async function scVarianti(p,r){
+  const sc=storeCatOf(p);if(!sc||!hasV(p)||p.vars.length<=10||!r||!/varianti/.test(str(r.esito)))return;
+  if(str(p.scSent)===sc.n)return;
+  let da=0,giri=0;
+  try{while(giri++<60){const x=await bridge('categoria_negozio_varianti',{sku:p.sku,categoria_negozio:sc.n,da});toast(x.finito?'':'Sposto i colori nella categoria «'+sc.n+'»: '+x.prossimo+' di '+x.totale+'…',null,'scv');if(x.finito)break;da=x.prossimo;}
+    toast('',null,'scv');p.scSent=sc.n;}
+  catch(e){toast('',null,'scv');toast('Inserzione online, ma non sono riuscito a cambiare la categoria del negozio: '+mcpErr(e),'bad');}
+}
 async function publishOne(p,o){
   o=Object.assign({desc:'dirty',qty:true},o||{});
   if(p.ebayLegacy&&p.ebayId){
@@ -221,6 +231,7 @@ async function publishOne(p,o){
   }
   if(!p.sku){p.sku='TC-'+p.id.slice(-8).toUpperCase();}
   const r=await bridge('pubblica_inserzione',ebayArgs(p));
+  await scVarianti(p,r);
   p.published=true;if(r&&r.listingId)p.ebayId=String(r.listingId);if(r&&/^https:\/\/www\.ebay\.it\//.test(r.link||''))p.ebayLink=r.link;p.ebaySync=Date.now();save(p);return r;
 }
 
@@ -320,6 +331,7 @@ function qc(p){
   if(!(p.ebayCat||D.set.ebay.cat))add('e','Manca l\'ID categoria eBay.');
   if(p.photoCheck&&p.photoCheck.src===photos(p).join('|')&&p.photoCheck.res.some(r=>r.voto>0&&r.voto<5||r.voto===0))add('w','Il controllo foto ha trovato foto da migliorare: guarda l\'anteprima.');
   if(p.bo&&p.bo.on&&!hasV(p)){if(p.price!=null&&p.bo.accept>=p.price)add('e','«Accetta in automatico da» deve essere sotto il prezzo.');if(p.bo.decline>0&&p.bo.accept>0&&p.bo.decline>=p.bo.accept)add('e','«Rifiuta sotto» deve essere più basso di «Accetta da».');const nl=noLoss(p);if(nl!=null&&p.bo.accept>0&&p.bo.accept<nl)add('w','Accettando in automatico da '+fE(p.bo.accept)+' vendi in perdita (pareggio a '+fE(nl)+').');}
+  {const sc=storeCatOf(p);if(sc&&storeCats().some(c=>str(c.n).toLowerCase().startsWith(str(sc.n).toLowerCase()+'/')))add('w','La categoria del negozio «'+sc.n+'» ha delle sottocategorie: eBay accetta solo l\'ultimo livello e metterebbe l\'inserzione in «Altro». Scegli una sottocategoria, es. «'+storeCats().find(c=>str(c.n).toLowerCase().startsWith(str(sc.n).toLowerCase()+'/')).n+'».');}
   if(!str(p.brand))add('w','Marca non indicata.');
   else if(!mfrOf(p))add('w','Mancano i dati del produttore «'+p.brand+'» (GPSR): aggiungili in Impostazioni.');
   if(p.cost==null)add('w','Costo non indicato: non posso calcolare il margine.');
@@ -1938,7 +1950,9 @@ async function importShop(auto){
 $('#bShop').onclick=()=>importShop(false);
 $('#syncInfo').onclick=()=>importShop(false);
 function renderSyncInfo(){const x=$('#syncInfo');if(!x)return;const t=D.set.lastShopSync;x.hidden=!MCP||!t;if(t){const d=new Date(t);x.textContent='Allineato con eBay '+(d.toDateString()===new Date().toDateString()?'oggi alle '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}):'il '+d.toLocaleDateString('it-IT',{day:'numeric',month:'short'}))+' · Aggiorna ora';}}
-function autoSync(){if(!MCP||D.set.autoSync===false||shopBusy)return;if(!D.products.some(p=>p.ebayId))return;if(Date.now()-(D.set.lastShopSync||0)<6*36e5)return;importShop(true);}
+async function autoStoreCats(){if(!MCP||storeCats().some(c=>str(c.n).includes('/'))||D.set.scAuto)return;
+  try{const r=await bridge('categorie_negozio',{});const list=(r&&r.categorie)||[];D.set.scAuto=1;if(list.some(c=>str(c.percorso).includes('/'))){D.set.storeCats=list.map(c=>({n:str(c.percorso||c.nome),id:str(c.id)}));saveSet();if(typeof renderStoreCats==='function')renderStoreCats();renderAll();}else saveSet();}catch(e){}}
+function autoSync(){autoStoreCats();if(!MCP||D.set.autoSync===false||shopBusy)return;if(!D.products.some(p=>p.ebayId))return;if(Date.now()-(D.set.lastShopSync||0)<6*36e5)return;importShop(true);}
 
 /* ---------- verifica ponte ---------- */
 $('#bBridge').onclick=async()=>{const m=$('#brMsg');m.className='msg';m.textContent='Controllo il ponte…';

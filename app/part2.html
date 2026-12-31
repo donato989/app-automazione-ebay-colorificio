@@ -1215,7 +1215,7 @@ async function onbVerify(){
 }
 function renderOnb(){
   const P=$('#onb');if(!P)return;const steps=onbSteps(),need=steps.filter(x=>!x.opt),done=need.filter(x=>x.st==='ok').length;
-  const allDone=done===need.length;P.hidden=!!D.set.onbHidden&&!onbForce;
+  const allDone=done===need.length;P.hidden=!onbForce&&(!!D.set.onbHidden||D.products.length>0);
   $('#onbN').textContent=done+' di '+need.length;$('#onbBar').style.width=Math.round(done/need.length*100)+'%';
   const L=$('#onbList');L.replaceChildren();if(!onbOpen&&!allDone){L.hidden=true;}else L.hidden=!onbOpen;
   $('#onbToggle').textContent=onbOpen?'Chiudi':'Apri';$('#onbVer').hidden=!MCP;$('#onbVer').disabled=ONB.busy;$('#onbVer').textContent=ONB.busy?'Verifico…':'Verifica collegamento';
@@ -1257,35 +1257,31 @@ function renderOggi(fetch){
   const chip=(n,t,run,col)=>{const b=el('button','tchip'+(n===0?' zero':''));b.type='button';b.style.setProperty('--c',col);b.append(el('b','',n==null?'…':n<0?'—':String(n)),el('span','',t));b.onclick=run;today.append(b);};
   if(MCP){chip(OG.busy&&OG.ord==null?null:OG.ord,'ordini da spedire',()=>showView('ordini'),'#1f5fa8');chip(OG.busy&&OG.msg==null?null:OG.msg,'domande da rispondere',()=>{showView('messaggi');loadMsgs();},'#6b3fa0');}
   if(c.scorte)chip(c.scorte,'quasi finiti',()=>{probKey='';flowFilter='scorte';showView('prodotti');renderFlow();renderList();},'#d4002c');
-  if(today.childNodes.length)T.append(today);
-  /* il flusso: carica → controlla → metti online */
-  const G=probGroups();const errK=Object.keys(PG).filter(k=>!PG[k].w&&G[k]);const warnK=Object.keys(PG).filter(k=>PG[k].w&&G[k]);
-  const nErr=new Set(errK.flatMap(k=>G[k].map(p=>p.id))).size;
-  const ready=D.products.filter(p=>stateOf(p)==='pronta');
-  const now=!D.products.length?1:nErr?2:ready.length?3:0;
-  const F=el('ol','flow3');
-  const card=(i,title,sub,body)=>{const li=el('li','f3'+(now===i?' now':'')+(now>i||now===0&&D.products.length?' done':''));const hd=el('div','f3-h');hd.append(el('span','f3-n',now>i||(now===0&&D.products.length)?'✓':String(i)),el('div','',''));hd.lastChild.append(el('h2','',title),el('span','hint',sub));li.append(hd);const bd=el('div','f3-b');body(bd);li.append(bd);F.append(li);};
-  card(1,'Carica',D.products.length?plur(D.products.length,'1 prodotto nell\'app',D.products.length+' prodotti nell\'app'):'Inizia da qui',b=>{
-    const dz=el('button','drop1');dz.type='button';dz.append(el('b','','Trascina qui il file Excel'),el('span','','oppure tocca per sceglierlo. Cartella colori, gestionale, file eBay o WooCommerce: lo riconosco da solo.'));dz.onclick=()=>$('#fImp').click();b.append(dz);
-    const r=el('div','f3-alt');r.append(el('span','hint','Altri modi:'));addItems().filter(Boolean).slice(1).forEach(it=>{const x=el('button','linkbtn',it.label.replace('Importa dal negozio eBay','dal negozio eBay').replace('Importa da WooCommerce','da WooCommerce').replace('Da foto dell\'etichetta','da una foto').replace('Nuovo prodotto a mano','a mano'));x.type='button';x.onclick=it.run;r.append(x);});b.append(r);});
-  card(2,'Controlla',nErr?plur(nErr,'1 prodotto da sistemare',nErr+' prodotti da sistemare'):D.products.length?'Niente di bloccante':'—',b=>{
-    if(running){const r=el('div','prow run');r.append(el('span','grow','L\'AI sta scrivendo…'),btn('Ferma',()=>$('#bStop').click(),'sm'));b.append(r);}
-    const row=(k,warn)=>{const L=G[k],g=PG[k];const r=el('div','prow'+(warn?' warn':''));const tx=el('div','grow');tx.append(el('b','',String(L.length)),document.createTextNode(' · '+g.t));r.append(tx);
-      r.append(btn(g.a,()=>{if(g.open)openEd(L[0].id);else g.run(L.map(p=>p.id));},'sm'+(warn?'':' primary')));
-      const v=el('button','linkbtn','vedi');v.type='button';v.onclick=()=>{probKey=k;flowFilter='';showView('prodotti');renderFlow();renderList();};r.append(v);b.append(r);};
-    errK.forEach(k=>row(k));
-    if(!errK.length&&D.products.length)b.append(el('p','okline','✓ Nessun problema che blocca la pubblicazione.'));
-    if(warnK.length){b.append(el('div','f3-sep','Consigliati'));warnK.forEach(k=>row(k,true));}});
-  card(3,'Metti online',ready.length?plur(ready.length,'1 inserzione pronta',ready.length+' inserzioni pronte'):'Nessuna pronta',b=>{
-    if(PUB.n){const w=el('div','pbar');const i=el('i');i.style.width=Math.round(PUB.i/PUB.n*100)+'%';w.append(i);b.append(el('p','',PUB.done?'Fatto: '+plur(PUB.ok,'1 inserzione online','inserzioni online: '+PUB.ok)+' su '+PUB.n+'.':'Metto online '+(PUB.i+1)+' di '+PUB.n+': '+PUB.cur),w);
-      if(PUB.errs.length){const ul=el('ul','perr');PUB.errs.slice(0,6).forEach(e=>{const li=el('li');const x=el('button','linkbtn',e.t);x.type='button';x.onclick=()=>openEd(e.id);li.append(x,el('span','',' — '+e.m));ul.append(li);});b.append(ul);}}
-    if(ready.length&&!PUB.busy){b.append(btn(MCP?plur(ready.length,'Guarda e metti online','Guarda e metti online le '+ready.length):'Crea il file per eBay',()=>{if(!MCP){$('#bExport').click();return;}const ch=new Set(ready.map(p=>p.id));listingPreview(ready[0],null,{list:ready,chosen:ch,onPublish:()=>publishSet(ch)});},'primary big'));}
-    else if(!ready.length&&!PUB.n)b.append(el('p','hint',nErr?'Prima sistema quello che c\'è nel passo 2.':'Quando un prodotto è pronto, compare qui.'));
-    const pend=D.products.filter(p=>p.ebayId&&(p.pqDirty||p.ebayDirty)).length;
-    if(MCP&&pend)b.append(btn(plur(pend,'Manda su eBay 1 modifica','Manda su eBay '+pend+' modifiche'),()=>$('#bBulk').click(),''));
-    if(!MCP)b.append(el('p','hint','La pubblicazione diretta funziona aprendo l\'app da claude.ai; da qui puoi creare il file Excel per eBay.'));});
-  T.append(F);
-  if(MCP&&D.products.some(p=>p.ebayLegacy&&p.ebayId)){const x=el('div','f3-extra');x.append(el('span','grow','Hai inserzioni già online create fuori dall\'app: l\'AI può riscriverle col tuo modello.'),btn('Migliora quelle già online',improveWizard,'sm'));T.append(x);}
+  /* una cosa alla volta: la prossima in grande, il resto in lista */
+  const G=probGroups(),ready=D.products.filter(p=>stateOf(p)==='pronta'),pend=MCP?D.products.filter(p=>p.ebayId&&(p.pqDirty||p.ebayDirty)).length:0;
+  const goList=k=>{probKey=k;flowFilter='';showView('prodotti');renderFlow();renderList();};
+  const pubReady=()=>{if(!MCP){$('#bExport').click();return;}const ch=new Set(ready.map(p=>p.id));listingPreview(ready[0],null,{list:ready,chosen:ch,onPublish:()=>publishSet(ch)});};
+  const todo=[];
+  Object.keys(PG).filter(k=>!PG[k].w&&G[k]).forEach(k=>{const L=G[k],g=PG[k];todo.push({n:L.length,h:L.length+(L.length===1?' prodotto ':' prodotti ')+g.t.replace(/^./,c=>c.toLowerCase()),t:g.t,a:g.a==='Apri il primo'?(L.length>1?'Sistemali uno alla volta':'Sistemalo'):g.a,run:()=>{if(g.open)openEd(L[0].id);else g.run(L.map(p=>p.id));},list:()=>goList(k),d:k==='scrivere'?'L\'AI scrive titolo, descrizione e prezzo: tu poi controlli.':'Finché non li sistemi non possono andare online.'});});
+  if(ready.length)todo.push({n:ready.length,t:ready.length===1?'Inserzione pronta da mettere online':'Inserzioni pronte da mettere online',a:MCP?'Guardale e mettile online':'Crea il file per eBay',run:pubReady,ok:1,d:'Prima di mandarle a eBay le vedi una per una come le vedrà il cliente.'});
+  if(pend)todo.push({n:pend,t:pend===1?'Modifica da mandare su eBay':'Modifiche da mandare su eBay',a:'Mandale su eBay',run:()=>$('#bBulk').click(),d:'Prezzi, quantità o testi che hai cambiato qui e su eBay sono ancora vecchi.'});
+  Object.keys(PG).filter(k=>PG[k].w&&G[k]).forEach(k=>{const L=G[k],g=PG[k];todo.push({n:L.length,h:L.length+(L.length===1?' prodotto: ':' prodotti: ')+g.t.replace(/^./,c=>c.toLowerCase()),t:g.t,a:g.a,run:()=>g.run(L.map(p=>p.id)),list:()=>goList(k),w:1,d:'Non blocca la pubblicazione, ma è meglio sistemarlo.'});});
+  const hero=el('div','hero');
+  if(PUB.busy||PUB.done){hero.classList.add('pub');const pc=Math.round((PUB.busy?PUB.i:PUB.n)/PUB.n*100);
+    hero.append(el('span','hk',PUB.busy?'Sto mettendo online…':'Fatto'),el('h2','',PUB.busy?(PUB.i+1)+' di '+PUB.n+' · '+PUB.cur:plur(PUB.ok,'1 inserzione online','Inserzioni online: '+PUB.ok)+(PUB.n>PUB.ok?' su '+PUB.n:'')));
+    const w=el('div','pbar');const i=el('i');i.style.width=pc+'%';w.append(i);hero.append(w);
+    if(PUB.errs.length){const ul=el('ul','perr');PUB.errs.slice(0,6).forEach(e=>{const li=el('li');const x=el('button','linkbtn',e.t);x.type='button';x.onclick=()=>openEd(e.id);li.append(x,el('span','',' — '+e.m));ul.append(li);});hero.append(ul);}
+    if(PUB.done){const r=el('div','hrow');r.append(btn('Ok, continua',()=>{PUB.n=0;PUB.done=false;renderOggi();},'primary'));hero.append(r);}}
+  else if(running){hero.append(el('span','hk','Al lavoro'),el('h2','','L\'AI sta scrivendo le inserzioni…'),el('p','','Puoi continuare a usare l\'app: ti avviso quando ha finito.'));const r=el('div','hrow');r.append(btn('Ferma',()=>$('#bStop').click(),''));hero.append(r);}
+  else if(!D.products.length){hero.append(el('span','hk','Per iniziare'),el('h2','','Carica il tuo file Excel'),el('p','','Cartella colori, gestionale, file eBay o WooCommerce: lo riconosco da solo.'));const r=el('div','hrow');r.append(btn('Scegli il file',()=>$('#fImp').click(),'primary big'),btn('Altri modi',e=>openMenu(e.currentTarget,addItems(),'Aggiungi prodotti'),''));hero.append(r);}
+  else if(todo.length){const x=todo[0];hero.classList.toggle('ok',!!x.ok);hero.append(el('span','hk','Prossima cosa da fare'),el('h2','',x.h||(x.n+' '+x.t.replace(/^./,c=>c.toLowerCase()))),el('p','',x.d));const r=el('div','hrow');r.append(btn(x.a,x.run,'primary big'));if(x.list){const v=el('button','linkbtn','Vedi quali');v.type='button';v.onclick=x.list;r.append(v);}hero.append(r);}
+  else{hero.classList.add('ok');hero.append(el('span','hk','Tutto in ordine'),el('h2','','✓ Niente da fare sulle inserzioni'),el('p','','Quando hai nuovi prodotti, carica il file Excel.'));const r=el('div','hrow');r.append(btn('Carica un file Excel',()=>$('#fImp').click(),'primary big'));hero.append(r);}
+  T.append(hero);
+  const rest=(PUB.busy||running||!todo.length)?todo:todo.slice(1);
+  if(rest.length){const L=el('div','todo');L.append(el('h3','','Poi'));rest.forEach(x=>{const r=el('div','trow'+(x.w?' warn':'')+(x.ok?' ok':''));const t=el('button','tt');t.type='button';t.append(el('b','',String(x.n)),document.createTextNode(x.t));t.onclick=x.list||x.run;r.append(t,btn(x.a,x.run,'sm'));L.append(r);});T.append(L);}
+  if(D.products.length&&!PUB.busy){const f=el('div','addline');f.append(btn('+ Carica un file Excel',()=>$('#fImp').click(),'ghost'),btn('Altri modi',e=>openMenu(e.currentTarget,addItems(),'Aggiungi prodotti'),'ghost'));
+    if(MCP&&D.products.some(p=>p.ebayLegacy&&p.ebayId))f.append(btn('Migliora quelle già online',improveWizard,'ghost'));T.append(f);}
+  if(today.childNodes.length){today.prepend(el('span','tk','Vendite:'));T.append(today);}
   if(fetch)oggiFetch();
 }
 
@@ -1295,7 +1291,7 @@ async function publishSet(ids){const list=D.products.filter(p=>ids.has(p.id));if
   Object.assign(PUB,{n:list.length,i:0,ok:0,cur:'',errs:[],busy:true,done:false});showView('oggi');
   for(let i=0;i<list.length;i++){const p=list[i];PUB.i=i;PUB.cur=(p.title||p.name).slice(0,50);renderOggi();
     try{await publishOne(p);PUB.ok++;}catch(e){PUB.errs.push({id:p.id,t:(p.title||p.name).slice(0,40),m:mcpErr(e)});if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','capability_disabled'].includes(e.code))break;}}
-  PUB.i=PUB.n;PUB.busy=false;PUB.done=true;renderAll();renderOggi();
+  PUB.busy=false;PUB.done=true;renderAll();renderOggi();
   pMsg(plur(PUB.ok,'Online 1 inserzione','Online '+PUB.ok+' inserzioni')+' su '+PUB.n+'.'+(PUB.errs.length?' Problemi: '+PUB.errs.slice(0,2).map(e=>e.t+': '+e.m).join(' · '):''),PUB.errs.length?'bad':'ok');}
 function renderSteps(){
   const c=counts(),L=$('#steps');L.replaceChildren();

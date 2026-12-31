@@ -28,7 +28,7 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
-const VERSION = '1.12.0';
+const VERSION = '1.13.0';
 
 /* ---------------- utilità ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -241,20 +241,59 @@ async function pubblica(env, p) {
   const vname = (v) => nomi.map((n) => aspOf(v)[n]).join(' / ');
   const common = aspectsOf(p.specifiche);
   nomi.forEach((n) => delete common[n]);
-  const skus = [];
-  for (let i = 0; i < varianti.length; i++) {
-    const v = varianti[i];
-    const vs = v.sku || p.sku + '-' + (i + 1);
-    skus.push(vs);
-    const vfoto = [v.foto, ...foto].filter((u) => u && /^https:\/\//i.test(u)).slice(0, 24);
-    await ebay(env, 'PUT', `/sell/inventory/v1/inventory_item/${enc(vs)}`, {
-      condition,
-      product: { title: p.titolo, description: p.descrizione_html, imageUrls: vfoto, aspects: { ...common, ...Object.fromEntries(nomi.map((n) => [n, [String(aspOf(v)[n]).slice(0, 65)]])) }, ...(p.marca ? { brand: p.marca } : {}) },
-      availability: { shipToLocationAvailability: { quantity: Math.max(0, parseInt(v.quantita || 0, 10)) } },
-    });
+  // le varianti vanno su eBay a gruppi di 25 (funzioni «bulk»): così anche 200+ colori restano
+  // dentro il limite di chiamate di Cloudflare (50 per volta con il piano gratuito)
+  const rows = varianti.map((v, i) => {
     const prezzo = v.prezzo != null ? v.prezzo : p.prezzo;
     if (prezzo == null) throw new Error('Manca il prezzo della variante «' + vname(v) + '».');
-    await upsertOffer(env, vs, { ...offerBase, availableQuantity: Math.max(0, parseInt(v.quantita || 0, 10)), pricingSummary: { price: money(prezzo) } });
+    const sku = v.sku || p.sku + '-' + (i + 1);
+    const qty = Math.max(0, parseInt(v.quantita || 0, 10));
+    const vfoto = [v.foto, ...foto].filter((u) => u && /^https:\/\//i.test(u)).slice(0, 24);
+    return {
+      v, sku, qty, prezzo,
+      item: {
+        sku, locale: 'it_IT', condition,
+        product: { title: p.titolo, description: p.descrizione_html, imageUrls: vfoto, aspects: { ...common, ...Object.fromEntries(nomi.map((n) => [n, [String(aspOf(v)[n]).slice(0, 65)]])) }, ...(p.marca ? { brand: p.marca } : {}) },
+        availability: { shipToLocationAvailability: { quantity: qty } },
+      },
+    };
+  });
+  const skus = rows.map((r) => r.sku);
+  const nameOf = (sku) => { const r = rows.find((x) => x.sku === sku); return r ? vname(r.v) : sku; };
+  const errOf = (x) => (x.errors || []).map((e) => e.message + (e.parameters ? ' [' + e.parameters.map((q) => q.name + '=' + q.value).join(', ') + ']' : '')).join(' | ');
+  const chunks = (list) => { const out = []; for (let i = 0; i < list.length; i += 25) out.push(list.slice(i, i + 25)); return out; };
+  const inPool = async (list, fn) => { const out = []; for (let i = 0; i < list.length; i += 3) out.push(...(await Promise.all(list.slice(i, i + 3).map(fn)))); return out; };
+  // 1) articoli
+  await inPool(chunks(rows), async (ch) => {
+    const j = await ebay(env, 'POST', '/sell/inventory/v1/bulk_create_or_replace_inventory_item', { requests: ch.map((r) => r.item) });
+    const bad = (j.responses || []).filter((x) => x.statusCode >= 300);
+    if (bad.length) throw new Error('Variante «' + nameOf(bad[0].sku) + '»: ' + errOf(bad[0]) + (bad.length > 1 ? ' (e altre ' + (bad.length - 1) + ')' : ''));
+  });
+  // 2) offerte: quelle nuove in blocco; quelle che esistono già le aggiorno
+  const esistenti = [];
+  await inPool(chunks(rows), async (ch) => {
+    const j = await ebay(env, 'POST', '/sell/inventory/v1/bulk_create_offer', {
+      requests: ch.map((r) => ({ sku: r.sku, marketplaceId: MARKET, format: 'FIXED_PRICE', ...offerBase, availableQuantity: r.qty, pricingSummary: { price: money(r.prezzo) } })),
+    });
+    for (const x of j.responses || []) {
+      if (x.statusCode < 300) continue;
+      const ex = (x.errors || []).find((e) => e.errorId === 25002 || /already exists/i.test(e.message || ''));
+      if (!ex) throw new Error('Variante «' + nameOf(x.sku) + '»: ' + errOf(x));
+      const par = (ex.parameters || []).find((q) => q.name === 'offerId');
+      esistenti.push({ row: rows.find((r) => r.sku === x.sku), offerId: par ? par.value : null });
+    }
+  });
+  if (esistenti.length) {
+    for (const e of esistenti) if (!e.offerId) { const o = await offerFor(env, e.row.sku); if (o) e.offerId = o.offerId; }
+    if (esistenti.length <= 10) {
+      for (const e of esistenti) if (e.offerId) await ebay(env, 'PUT', `/sell/inventory/v1/offer/${enc(e.offerId)}`, { ...offerBase, availableQuantity: e.row.qty, pricingSummary: { price: money(e.row.prezzo) } });
+    } else {
+      for (const ch of chunks(esistenti.filter((e) => e.offerId))) {
+        await ebay(env, 'POST', '/sell/inventory/v1/bulk_update_price_quantity', {
+          requests: ch.map((e) => ({ sku: e.row.sku, shipToLocationAvailability: { quantity: e.row.qty }, offers: [{ offerId: e.offerId, availableQuantity: e.row.qty, price: money(e.row.prezzo) }] })),
+        });
+      }
+    }
   }
   const group = p.sku;
   await ebay(env, 'PUT', `/sell/inventory/v1/inventory_item_group/${enc(group)}`, {

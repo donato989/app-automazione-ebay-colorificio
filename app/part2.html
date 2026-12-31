@@ -272,11 +272,37 @@ const storeCats=()=>(Array.isArray(D.set.storeCats)?D.set.storeCats:[]).filter(c
 const scFromEbay=(p,r,force)=>{if(!r||!('categoria_negozio_id' in r))return false;p.scChk=1;const id=str(r.categoria_negozio_id);const c=id?storeCats().find(x=>str(x.id)===id):null;if(c&&(force||!p.storeCat))p.storeCat=c.n;return true;};
 const storeCatOf=p=>{const n=str(p.storeCat).toLowerCase();return n?storeCats().find(c=>str(c.n).toLowerCase()===n)||null:null;};
 const mfrOf=p=>{const b=str(p.brand).toLowerCase();if(!b)return null;const k=Object.keys(D.set.mfr).find(x=>x.toLowerCase()===b);return k?D.set.mfr[k]:null;};
+/* ---------- parti «DA VERIFICARE» lasciate dall'AI nella descrizione ---------- */
+const VER_RE=/\[DA VERIFICARE:?\s*([^\]]*)\]/gi;
+const verSrc=p=>str(p.htmlFull)?'htmlFull':'desc';
+function verMarks(p){const out=[];const t=str(p.title)+' '+str(p[verSrc(p)]);let m;VER_RE.lastIndex=0;while((m=VER_RE.exec(t)))out.push(str(m[1]).trim()||'dato da controllare');return [...new Set(out)];}
+function dropVerify(p){const k=verSrc(p);let h=str(p[k]);
+  h=h.replace(/<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?\[DA VERIFICARE[^\]]*\](?:(?!<\/tr>)[\s\S])*?<\/tr>/gi,'');
+  h=h.replace(/<(p|li|div|span|h[1-6])\b[^>]*>\s*\[DA VERIFICARE[^\]]*\]\s*\.?\s*<\/\1>/gi,'');
+  h=h.replace(/\s*\(?\[DA VERIFICARE[^\]]*\]\)?/gi,'');p[k]=h;p.title=str(p.title).replace(/\s*\[DA VERIFICARE[^\]]*\]/gi,'').trim();p.missing=[];}
+function verPanel(p,redo){const ms=verMarks(p);if(!ms.length)return null;
+  const box=el('div','verbox');box.append(el('h3','','Da completare nella descrizione'));
+  box.append(el('p','hint','Quando scrive la descrizione, l\'AI non inventa i dati tecnici che non conosce: lascia una nota «DA VERIFICARE». eBay non la deve vedere, quindi l\'inserzione resta bloccata finché non la sistemi. Manca:'));
+  const ul=el('ul','verlist');ms.forEach(t=>ul.append(el('li','',t)));box.append(ul);
+  const ta=document.createElement('textarea');ta.rows=3;ta.placeholder='Scrivi qui quello che sai, anche a parole tue. Es. «base acrilica, asciutto al tatto in 20 minuti, serve il trasparente sopra, 1 bomboletta copre circa 1 m²»';ta.setAttribute('aria-label','Dati da aggiungere alla descrizione');box.append(ta);
+  const r=el('div','row');const ai=el('button','btn primary','Completa con l\'AI');ai.type='button';const dr=el('button','btn','Togli queste parti');dr.type='button';r.append(ai,dr);box.append(r);
+  const done=t=>{if(p.ebayLegacy)p.ebayDirty=true;save(p);renderAll();redo();toast(t,'ok');};
+  dr.onclick=()=>{dropVerify(p);done('Ho tolto le parti «DA VERIFICARE» dalla descrizione: controlla l\'anteprima.');};
+  ai.onclick=async()=>{const facts=ta.value.trim();if(!facts){ta.focus();toast('Scrivi prima i dati che conosci, oppure premi «Togli queste parti».','bad');return;}
+    if(!AI){toast('L\'AI non è disponibile in questa vista: apri l\'app da claude.ai.','bad');return;}
+    ai.disabled=dr.disabled=true;ai.textContent='Scrivo…';const k=verSrc(p);const pk=packHtml(str(p[k]));
+    try{const out=await aiText('Sei il copywriter eBay del Colorificio Top Color. In questo HTML ci sono note [DA VERIFICARE: …]. Sostituisci ogni nota con testo vero, scritto bene e in italiano, usando SOLO le informazioni del negoziante qui sotto. Se una cosa richiesta da una nota non è coperta dalle informazioni, togli quella parte della nota senza inventare nulla. Alla fine non deve restare nessun [DA VERIFICARE]. Mantieni identico tutto il resto: struttura, classi, link, immagini, i segnaposto tra {{ }} e i commenti <!--STILEn-->. Niente script.\nINFORMAZIONI DEL NEGOZIANTE: '+facts+'\nPRODOTTO: '+(p.title||p.name)+'\nHTML:\n'+pk.h+'\n\nRispondi SOLO con l\'HTML completo, dall\'inizio alla fine, senza spiegazioni e senza ```.',n=>{ai.textContent='Scrivo… '+n+' caratteri';});
+      const h=takeHtml(out);if(h.length<Math.min(80,pk.h.length/4))throw {code:'vuota'};
+      p[k]=cleanHtml(unpackHtml(h,pk.st));if(/\[DA VERIFICARE/i.test(p[k]))dropVerify(p);else p.missing=[];
+      if(p.note!==undefined&&!str(p.note).includes(facts))p.note=(str(p.note)?str(p.note)+'\n':'')+facts;
+      done('Descrizione completata con i tuoi dati: controlla l\'anteprima prima di mandarla su eBay.');}
+    catch(e){ai.disabled=dr.disabled=false;ai.textContent='Completa con l\'AI';toast(aiMsg(e),'bad');}};
+  return box;}
 function qc(p){
   const out=[],add=(l,t)=>out.push({l,t});
   if(!p.title.trim())add('e','Manca il titolo.');else if(p.title.length>80)add('e','Titolo di '+p.title.length+' caratteri: eBay ne accetta 80.');
   if(!hasD(p))add('e','Manca la descrizione.');
-  else{const H=htmlOf(p);if(/\[DA VERIFICARE/i.test(H+p.title))add('e','Ci sono ancora parti «DA VERIFICARE» da completare.');if(/\{\{[^}]+\}\}/.test(H))add('e','Nel modello restano segnaposto {{…}} non compilati.');if(H.length>32000)add('e','Descrizione troppo lunga per il file eBay.');}
+  else{const H=htmlOf(p);if(/\[DA VERIFICARE/i.test(H+p.title))add('e','Nella descrizione l\'AI ha lasciato dei dati «DA VERIFICARE» ('+verMarks(p).join('; ').slice(0,140)+'): completali o toglili dal riquadro giallo in cima alla scheda.');if(/\{\{[^}]+\}\}/.test(H))add('e','Nel modello restano segnaposto {{…}} non compilati.');if(H.length>32000)add('e','Descrizione troppo lunga per il file eBay.');}
   if(hasV(p)?p.vars.some(v=>(v.price!=null?v.price:p.price)==null||(v.price!=null?v.price:p.price)<=0):(p.price==null||p.price<=0))add('e',hasV(p)?'Manca il prezzo di qualche variante: scrivilo in «Prezzo di vendita» (vale per tutte) o nella colonna Prezzo delle varianti.':'Manca il prezzo: scrivilo in «Prezzo di vendita», nella sezione Prezzo qui sotto.');
   const ph=photos(p);
   if(!ph.length)add('e','Manca il link della foto (deve iniziare con https://).');
@@ -1661,6 +1687,7 @@ function buildEd(){
   const noteF=inp('Indicazioni per l\'AI su questo prodotto',p.note,v=>{p.note=v;save(p);},{ph:'Es. sottolinea che è adatto anche al ferro zincato'});
   const missF=p.missing&&p.missing.length?el('p','hint','L\'AI direbbe di più se sapesse: '+p.missing.join(', ')+'. Aggiungili nelle note o nei dati e riscrivi.'):null;
   const qbox=el('div','qc');s0.append(qbox);B.append(s0);
+  {const vb=verPanel(p,()=>{const k=$('#edB').scrollTop;buildEd();$('#edB').scrollTop=k;});if(vb)s0.append(vb);}
   const etabs=el('div','etabs');etabs.setAttribute('role','tablist');B.append(etabs);const secs={};
   function qcBox(){if(tabsRefresh)setTimeout(()=>tabsRefresh&&tabsRefresh(),0);qbox.replaceChildren();const l=qc(p);if(!l.some(x=>x.l==='e'))qbox.append(el('span','g',l.length?'Pronta per eBay, con qualche avviso':'Pronta per eBay'));l.forEach(x=>qbox.append(el('span',x.l,(x.l==='e'?'✕ ':'! ')+x.t)));const s=$('#edState');if(s){const t=stateOf(p);s.className='pill '+t;s.textContent=SLABEL[t];}}
   qcBox();

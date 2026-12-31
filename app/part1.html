@@ -741,6 +741,14 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
   .wfmt td{padding:4px}
 }
 
+/* scheda: problemi cliccabili, foto, prossimo */
+.qc .qgo{display:block;text-align:left;background:none;border:0;padding:6px 8px;margin:0 -8px;border-radius:8px;font-size:14px;line-height:1.4;cursor:pointer}
+.qc .qgo.e{color:var(--bad)}.qc .qgo.w{color:var(--warn)}
+.qc .qgo b{white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
+.qc .qgo:hover{background:var(--surface2)}
+.edthumb{width:56px;height:56px;object-fit:contain;border-radius:10px;background:#fff;border:1px solid var(--line);flex:none}
+.flash{animation:flash 1.6s ease}
+@keyframes flash{0%,40%{box-shadow:0 0 0 3px var(--brand);border-radius:10px}100%{box-shadow:0 0 0 0 transparent}}
 /* Lavora: una cosa alla volta */
 #tiles{display:flex;flex-direction:column;gap:18px;max-width:760px}
 .hero{background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--brand);border-radius:20px;padding:26px 26px 22px;display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 24px -14px rgba(0,0,0,.25)}

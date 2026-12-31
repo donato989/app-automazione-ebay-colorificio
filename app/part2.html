@@ -1711,6 +1711,8 @@ $('#bStop').onclick=()=>{stopReq=true;pMsg('Mi fermo dopo il prodotto in corso.'
 /* ---------- scheda prodotto ---------- */
 let edP=null;
 $('#bNew').onclick=()=>{const p=blankP();D.products.unshift(p);save(p);renderAll();openEd(p.id);};
+function nextToFix(cur){const want=x=>{const pr=probsOf(x).filter(k=>PG[k]&&!PG[k].w);return probKey?probsOf(x).includes(probKey):pr.length>0;};
+  const L=D.products.filter(x=>x!==cur&&!x.published&&want(x));if(!L.length)return null;const i=D.products.indexOf(cur);return L.find(x=>D.products.indexOf(x)>i)||L[0];}
 function openEd(id){edP=D.products.find(p=>p.id===id);if(!edP)return;tabsRefresh=null;{const l=qc(edP).filter(x=>x.l==='e').map(x=>x.t.toLowerCase());edTab=!hasD(edP)?'ins':l.some(t=>/foto|categoria|quantità disponibile/.test(t))?'dati':l.some(t=>/variant/.test(t))?'var':l.some(t=>/prezzo/.test(t))?'prezzo':l.length?'ins':'dati';}buildEd();const e=$('#ed');e.inert=false;e.classList.add('open');setTimeout(()=>$('#edX').focus(),50);autoLoadOnline(edP);}
 const LD=new Set();
 function autoLoadOnline(p){if(!MCP||!p||!p.ebayLegacy||!p.ebayId||hasD(p)||LD.has(p.id))return;LD.add(p.id);toast('Scarico descrizione, foto e specifiche da eBay…','','ld');
@@ -1738,8 +1740,9 @@ function buildEd(){
   const s0=el('div','panel');const st=stateOf(p);const pill=el('span','pill '+st,SLABEL[st]);pill.id='edState';
   const gen=el('button','btn primary',hasD(p)?'Riscrivi con l\'AI':'Scrivi con l\'AI');gen.type='button';gen.onclick=async()=>{gen.disabled=true;gen.textContent='Sto scrivendo…';const r=await genProduct(p);if(r!==true){gen.disabled=false;gen.textContent='Riprova';}};
   const pub=el('label','chk');const pc=document.createElement('input');pc.type='checkbox';pc.checked=p.published;pc.onchange=()=>{p.published=pc.checked;upd();refreshEd(p);};pub.append(pc,'Già pubblicata su eBay');
-  const F=$('#edF');F.replaceChildren();const pvb=el('button','btn','Anteprima');pvb.type='button';pvb.onclick=()=>listingPreview(p);F.append(pvb,el('span','sp'));
-  const r0=el('div','row');r0.append(pill,el('span','grow'),gen);s0.append(r0);
+  const F=$('#edF');F.replaceChildren();const pvb=el('button','btn','Anteprima');pvb.type='button';pvb.onclick=()=>listingPreview(p);F.append(pvb);
+  {const nx=nextToFix(p);if(nx){const nb=el('button','btn ghost','Prossimo da sistemare →');nb.type='button';nb.title=(nx.title||nx.name);nb.onclick=()=>{const k=nextToFix(p);if(k)openEd(k.id);else closeEd();};F.append(nb);}}F.append(el('span','sp'));
+  const r0=el('div','row');{const ph=str(p.photo).split('|').find(u=>/^https:\/\//.test(u))||(hasV(p)&&(p.vars.find(v=>/^https:/.test(str(v.photo)))||{}).photo);if(ph){const im=document.createElement('img');im.className='edthumb';im.src=ph;im.alt='';im.onerror=()=>im.remove();r0.append(im);}}r0.append(pill,el('span','grow'),gen);s0.append(r0);
   if(!MCP){const xb=el('button','btn primary','Metti online');xb.type='button';xb.onclick=()=>{sel.clear();sel.add(p.id);closeEd();$('#bExport').click();};F.append(xb);}
   if(MCP){const r1=el('div','row');const eb=el('button','btn primary',p.ebayId?'Aggiorna su eBay':'Pubblica su eBay');eb.type='button';const em=el('span','hint','');if(p.ebayLegacy)eb.textContent='Aggiorna su eBay';
     if(p.ebayLink||p.ebayId){const a=el('a','btn sm','Vedi su eBay ↗');a.href=p.ebayLink||('https://www.ebay.it/itm/'+p.ebayId);a.target='_blank';a.rel='noopener';r0.insertBefore(a,r0.children[1]);}
@@ -1757,7 +1760,25 @@ function buildEd(){
   const qbox=el('div','qc');s0.append(qbox);B.append(s0);
   {const vb=verPanel(p,()=>{const k=$('#edB').scrollTop;buildEd();$('#edB').scrollTop=k;});if(vb)s0.append(vb);}
   const etabs=el('div','etabs');etabs.setAttribute('role','tablist');B.append(etabs);const secs={};
-  function qcBox(){if(tabsRefresh)setTimeout(()=>tabsRefresh&&tabsRefresh(),0);qbox.replaceChildren();const l=qc(p);if(!l.some(x=>x.l==='e'))qbox.append(el('span','g',l.length?'Pronta per eBay, con qualche avviso':'Pronta per eBay'));l.forEach(x=>qbox.append(el('span',x.l,(x.l==='e'?'✕ ':'! ')+x.t)));const s=$('#edState');if(s){const t=stateOf(p);s.className='pill '+t;s.textContent=SLABEL[t];}}
+  function qcGo(t){t=t.toLowerCase();
+    if(/verificare|segnaposto/.test(t))return ['top',null,'Completa'];
+    if(/variant/.test(t))return ['var',null,'Vai alle varianti'];
+    if(/foto/.test(t))return ['dati',/link delle foto/i,'Aggiungi la foto'];
+    if(/categoria del negozio|sottocategorie/.test(t))return ['dati',/categoria del tuo negozio/i,'Scegli'];
+    if(/categoria/.test(t))return ['dati',/id categoria/i,'Correggi'];
+    if(/ean/.test(t))return ['dati',/^ean/i,'Correggi'];
+    if(/quantit/.test(t))return ['dati',/quantit/i,'Correggi'];
+    if(/gpsr|produttore/.test(t))return ['impo',null,'Aggiungili'];
+    if(/prezzo|costo|perdita|proposte|accetta|rifiuta/.test(t))return ['prezzo',null,'Vai al prezzo'];
+    if(/titolo/.test(t))return ['ins',/titolo/i,'Correggi'];
+    if(/descrizione/.test(t))return ['ins',null,'Vai alla descrizione'];
+    return null;}
+  function goField(tab,re){if(tab==='top'){const v=B.querySelector('.verbox textarea')||B.querySelector('.verbox');(v||s0).scrollIntoView({behavior:'smooth',block:'center'});if(v&&v.tagName==='TEXTAREA')v.focus({preventScroll:true});return;}
+    if(tab==='impo'){closeEd();showView('impo');setTimeout(()=>{const x=$('#s-mfr');if(x)x.scrollIntoView({behavior:'smooth'});},60);return;}
+    edTab=tab;tabsRefresh&&tabsRefresh();Object.keys(secs).forEach(k=>{secs[k].hidden=k!==tab;});
+    let t=secs[tab];if(re&&t){const f=[...t.querySelectorAll('label.field')].find(l=>re.test((l.firstChild&&l.firstChild.textContent)||''));if(f)t=f;}
+    if(!t)return;setTimeout(()=>{t.scrollIntoView({behavior:'smooth',block:'center'});t.classList.add('flash');setTimeout(()=>t.classList.remove('flash'),1600);const i=t.querySelector&&t.querySelector('input,select,textarea');if(re&&i)i.focus({preventScroll:true});},30);}
+  function qcBox(){if(tabsRefresh)setTimeout(()=>tabsRefresh&&tabsRefresh(),0);qbox.replaceChildren();const l=qc(p);if(!l.some(x=>x.l==='e'))qbox.append(el('span','g',l.length?'Pronta per eBay, con qualche avviso':'Pronta per eBay'));l.forEach(x=>{const g=qcGo(x.t);if(!g){qbox.append(el('span',x.l,(x.l==='e'?'✕ ':'! ')+x.t));return;}const b=el('button','qgo '+x.l);b.type='button';b.append(document.createTextNode((x.l==='e'?'✕ ':'! ')+x.t),el('b','',' '+g[2]+' →'));b.onclick=()=>goField(g[0],g[1]);qbox.append(b);});const s=$('#edState');if(s){const t=stateOf(p);s.className='pill '+t;s.textContent=SLABEL[t];}}
   qcBox();
   /* dati */
   const s1=el('div','panel');s1.append(el('h3','','Dati del prodotto'));const g1=el('div','grid');

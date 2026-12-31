@@ -377,6 +377,7 @@ function visible(){
   const q=$('#q').value.trim().toLowerCase(),f=$('#fl').value||flowFilter;
   const words=q.split(/\s+/).filter(Boolean);const hit=p=>{if(!words.length)return true;const t=[p.name,p.sku,p.brand,p.color,p.title,p.ean,p.ebayId,p.storeCat].join(' ').toLowerCase();return words.every(w=>t.includes(w));};
   const sh=UI.show||'';const shF=sh.startsWith('cat:')?(p=>str(p.storeCat)===sh.slice(4)):SHOW[sh]?SHOW[sh][1]:null;
+  if(probKey&&!D.products.some(p=>probsOf(p).includes(probKey)))probKey='';
   let L=D.products.filter(p=>{if(probKey&&!probsOf(p).includes(probKey))return false;if(f==='scorte'){if(!lowStock(p))return false;}else if(f&&stateOf(p)!==f&&!(f==='nuovo'&&stateOf(p)==='errore'))return false;if(shF&&!shF(p))return false;return hit(p);});
   const S=UI.sort,num=(v,d)=>v==null?d:v;
   if(S==='venduti')L=L.slice().sort((a,b)=>num(b.ebaySold,0)-num(a.ebaySold,0));
@@ -432,7 +433,7 @@ function renderList(){
   if(!D.products.length){
     const e=el('div','empty');const ill=document.createElement('div');ill.className='ill';ill.innerHTML='<svg viewBox="0 0 120 96" aria-hidden="true"><ellipse cx="60" cy="88" rx="40" ry="5" class="i-sh"/><path d="M28 30h64v48a8 8 0 0 1-8 8H36a8 8 0 0 1-8-8z" class="i-can"/><path d="M28 46h64v22H28z" class="i-lab"/><ellipse cx="60" cy="30" rx="32" ry="7" class="i-top"/><path d="M36 30c0 9 4 14 6 19 1 3 5 3 6 0 2-5 2-10 4-12 3-3 6 2 8 6 2 3 6 2 6-2 1-6 6-6 8-2l4 9c1 2 4 2 4-1V30" class="i-drip"/><path d="M30 24c6-14 54-14 60 0" class="i-h"/></svg>';e.append(ill,el('b','','Nessun prodotto ancora'),el('span','','Importa l\'Excel del gestionale, crea prodotti da una foto dell\'etichetta, oppure prova con un esempio.'));
     const b=el('button','btn','Carica 3 prodotti di esempio');b.type='button';b.onclick=loadSamples;e.append(b);L.append(e);
-  }else if(!vis.length)L.append(el('div','empty','Nessun prodotto con questi filtri.'));
+  }else if(!vis.length){const e=el('div','empty');e.append(el('b','','Nessun prodotto con questi filtri'),el('span','hint','Ci sono '+D.products.length+' prodotti nel catalogo.'));const b=el('button','btn primary','Mostra tutti');b.type='button';b.onclick=()=>{probKey='';flowFilter='';$('#q').value='';$('#fl').value='';UI.show='';saveUI();const c=$('#cShow');if(c)c.value='';page=60;renderFlow();renderList();};e.append(b);L.append(e);}
   vis.slice(0,page).forEach(p=>{
     const r=el('div','li');
     const cb=document.createElement('input');cb.type='checkbox';cb.className='c';cb.checked=sel.has(p.id);cb.setAttribute('aria-label','Seleziona '+p.name);cb.style.cssText='width:18px;height:18px;accent-color:var(--accent)';
@@ -490,16 +491,16 @@ function showSub(sub){const grp=SUBS[sub];const sec=$('#v-'+grp);sec.querySelect
 let stAt=0;
 function autoLoad(sub){if(!MCP)return;if(sub==='ordini'&&Date.now()-OR.at>5*60e3&&!$('#bOrd').disabled)loadOrders();if(sub==='stat'&&!stAt&&!$('#bStats').disabled){stAt=Date.now();loadStats();}}
 function showView(v){
-  if(v==='pubblica')v='oggi';if(v!=='prodotti')probKey='';
+  if(v==='pubblica')v='oggi';const hadPk=!!probKey;if(v!=='prodotti')probKey='';
   const top=SUBS[v]||v;if(SUBS[v])showSub(v);
   document.querySelectorAll('.tabs button[data-v]').forEach(x=>x.setAttribute('aria-selected',x.dataset.v===top));
   $('#tMore').setAttribute('aria-selected',top==='analisi'||top==='impo');
   document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+top));
-  if(top==='impo'){renderMfr();renderStoreCats();}if(top==='oggi')renderOggi(true);if(top==='pubblica')renderSteps();if(!SUBS[v]){const on=document.querySelector('#v-'+top+' .sub.on');if(on)autoLoad(on.id.slice(2));}
+  if(top==='prodotti'||hadPk){renderFlow();renderList();}if(top==='impo'){renderMfr();renderStoreCats();}if(top==='oggi')renderOggi(true);if(top==='pubblica')renderSteps();if(!SUBS[v]){const on=document.querySelector('#v-'+top+' .sub.on');if(on)autoLoad(on.id.slice(2));}
   closeMenu();window.scrollTo({top:0});
 }
 document.querySelectorAll('.seg2 button').forEach(b=>b.onclick=()=>showSub(b.dataset.sub));
-document.querySelectorAll('.tabs button[data-v]').forEach(b=>b.onclick=()=>showView(b.dataset.v));
+document.querySelectorAll('.tabs button[data-v]').forEach(b=>b.onclick=()=>{if(b.dataset.v==='prodotti'){probKey='';flowFilter='';}showView(b.dataset.v);});
 /* menu a tendina (sul telefono diventa un pannello dal basso) */
 let menuFrom=null;
 function openMenu(anchor,items,title){

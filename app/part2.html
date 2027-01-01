@@ -1578,29 +1578,53 @@ $('#bMsg').onclick=loadMsgs;$('#msgOnly').onchange=renderInbox;$('#msgDays').onc
 /* ---------- statistiche di vendita ---------- */
 async function loadStats(){
   const m=$('#stMsg'),B=$('#stBody');m.className='msg';$('#bStats').disabled=true;skel(B,3);const days=+$('#stDays').value||90;
-  try{let pg=1,tot=1;const orders=[];
-    do{m.textContent='Leggo gli ordini, pagina '+pg+'…';const r=await bridge('ordini',{tutti:true,giorni:days,pagina:pg});tot=(r&&r.pagine_totali)||1;orders.push(...((r&&r.ordini)||[]));pg++;}while(pg<=tot&&pg<=20);
+  const cmp=days<=45,fetchD=cmp?days*2:days,cut=Date.now()-days*864e5;
+  try{let pg=1,tot=1;const all=[];
+    do{m.textContent='Leggo gli ordini, pagina '+pg+'…';const r=await bridge('ordini',{tutti:true,giorni:fetchD,pagina:pg});tot=(r&&r.pagine_totali)||1;all.push(...((r&&r.ordini)||[]));pg++;}while(pg<=tot&&pg<=20);
+    const tOf=o=>new Date(o.data||0).getTime();const orders=all.filter(o=>tOf(o)>=cut),prev=cmp?all.filter(o=>tOf(o)<cut):null;
     m.textContent='';B.replaceChildren();
     if(!orders.length){B.append(el('p','hint','Nessun ordine negli ultimi '+days+' giorni.'));$('#bStats').disabled=false;return;}
     const bySku=new Map();D.products.forEach(p=>{if(p.sku)bySku.set(p.sku.toLowerCase(),{p});p.vars.forEach(v=>{if(v.sku)bySku.set(v.sku.toLowerCase(),{p,v});});});
-    const byId=new Map(D.products.filter(p=>p.ebayId).map(p=>[p.ebayId,p]));
-    let rev=0,pcs=0,marg=0,margN=0;const prod=new Map(),cat=new Map();
-    orders.forEach(o=>{rev+=Number(o.totale)||0;(o.articoli||[]).forEach(a=>{const q=+a.quantita||0;pcs+=q;const val=Number(a.prezzo)||0;
-      const hit=(a.sku&&bySku.get(String(a.sku).toLowerCase()))||(a.numero&&byId.get(String(a.numero))?{p:byId.get(String(a.numero))}:null);
-      const key=hit?hit.p.id:'t:'+a.titolo;const cur=prod.get(key)||{n:hit?(hit.p.title||hit.p.name):a.titolo,q:0,v:0};cur.q+=q;cur.v+=val;prod.set(key,cur);
+    const byId=new Map(D.products.filter(p=>p.ebayId).map(p=>[str(p.ebayId),p]));
+    const hitOf=a=>(a.sku&&bySku.get(String(a.sku).toLowerCase()))||(a.numero&&byId.get(String(a.numero))?{p:byId.get(String(a.numero))}:null);
+    const sum=L=>{let rev=0,pcs=0;L.forEach(o=>{rev+=Number(o.totale)||0;(o.articoli||[]).forEach(a=>{pcs+=+a.quantita||0;});});return {rev,pcs,n:L.length};};
+    const S0=sum(orders),S1=prev?sum(prev):null;
+    let marg=0,margN=0;const prod=new Map(),cat=new Map();
+    orders.forEach(o=>{(o.articoli||[]).forEach(a=>{const q=+a.quantita||0;const val=Number(a.prezzo)||0;const hit=hitOf(a);
+      const key=hit?hit.p.id:'t:'+a.titolo;const cur=prod.get(key)||{id:hit?hit.p.id:null,num:a.numero,n:hit?(hit.p.title||hit.p.name):a.titolo,q:0,v:0};cur.q+=q;cur.v+=val;prod.set(key,cur);
       const cn=hit&&hit.p.storeCat?hit.p.storeCat:'Senza categoria';cat.set(cn,(cat.get(cn)||0)+val);
       if(hit&&hit.p.cost!=null&&q){const unit=val/q;const b=breakdown(unit,shipOf(hit.p),hit.p.cost,hit.p);marg+=b.margin*q;margN+=val;}});});
-    const tiles=el('div','flow');const tile=(l,v,d)=>{const t=el('div','step');t.append(el('small','',l),el('b','',v),el('span','',d||''));tiles.append(t);};
-    tile('Fatturato',fE(rev),days+' giorni');tile('Ordini',String(orders.length),fE(rev/orders.length)+' in media');tile('Pezzi venduti',String(pcs),'');tile('Margine stimato',margN?fE(marg):'—',margN?'sul '+Math.round(margN/rev*100)+'% delle vendite (dove c\'è il costo)':'Aggiungi i costi ai prodotti');
+    const dl=(a,b)=>{if(!S1||!b)return '';const d=Math.round((a-b)/b*100);return (d>0?'▲ +':d<0?'▼ ':'= ')+(d||'')+(d?'%':'uguale')+' sui '+days+' giorni prima';};
+    const tiles=el('div','flow');const tile=(l,v,d,up)=>{const t=el('div','step');const sp=el('span','',d||'');if(up!=null)sp.classList.add(up?'st-up':'st-dn');t.append(el('small','',l),el('b','',v),sp);tiles.append(t);};
+    tile('Fatturato',fE(S0.rev),S1&&S1.rev?dl(S0.rev,S1.rev):days+' giorni',S1&&S1.rev?S0.rev>=S1.rev:null);
+    tile('Ordini',String(S0.n),S1&&S1.n?dl(S0.n,S1.n):fE(S0.rev/S0.n)+' in media',S1&&S1.n?S0.n>=S1.n:null);
+    tile('Pezzi venduti',String(S0.pcs),fE(S0.rev/S0.n)+' a ordine in media');
+    tile('Margine stimato',margN?fE(marg):'—',margN?'sul '+Math.round(margN/S0.rev*100)+'% delle vendite (dove c\'è il costo)':'Carica i costi con l\'Excel (colonna costo)');
     B.append(tiles);
-    const bars=(title,rows,fmt,note)=>{const pn2=el('div','panel');pn2.append(el('h2','',title));if(note)pn2.append(el('p','hint',note));const mx=Math.max(...rows.map(r=>r.v),1);
-      const w=el('div','bars');rows.forEach(r=>{const row=el('div','bar-row');row.title=r.n+': '+fmt(r);const lab=el('span','bl',r.n);const tr=el('span','bt2');const f=el('i');f.style.width=Math.max(1,r.v/mx*100)+'%';tr.append(f);row.append(lab,tr,el('span','bv',fmt(r)));w.append(row);});pn2.append(w);B.append(pn2);};
+    /* andamento */
+    {const wk=days>45,slot=wk?7:1,nS=Math.ceil(days/slot),v=new Array(nS).fill(0);orders.forEach(o=>{const k=Math.floor((Date.now()-tOf(o))/(slot*864e5));if(k>=0&&k<nS)v[nS-1-k]+=Number(o.totale)||0;});
+      const mx=Math.max(...v,1);const pn=el('div','panel');pn.append(el('h2','','Andamento'),el('p','hint','Incasso '+(wk?'per settimana':'per giorno')+', dal più vecchio (a sinistra) a oggi.'));
+      const tr=el('div','trend');v.forEach((x,k)=>{const d=new Date(Date.now()-(nS-1-k)*slot*864e5);const c=el('i');c.style.height=Math.max(2,x/mx*100)+'%';c.title=(wk?'Settimana fino al ':'')+d.toLocaleDateString('it-IT',{day:'numeric',month:'short'})+': '+fE(x);tr.append(c);});pn.append(tr);B.append(pn);}
+    const bars=(title,rows,fmt,note,click)=>{const pn2=el('div','panel');pn2.append(el('h2','',title));if(note)pn2.append(el('p','hint',note));const mx=Math.max(...rows.map(r=>r.v),1);
+      const w=el('div','bars');rows.forEach(r=>{const row=el(click&&click(r)?'button':'div','bar-row');row.title=r.n+': '+fmt(r);const lab=el('span','bl',r.n);const tr=el('span','bt2');const f=el('i');f.style.width=Math.max(1,r.v/mx*100)+'%';tr.append(f);row.append(lab,tr,el('span','bv',fmt(r)));
+        if(row.tagName==='BUTTON'){row.type='button';row.classList.add('lk');row.onclick=click(r);}w.append(row);});pn2.append(w);B.append(pn2);return pn2;};
     const top=[...prod.values()].sort((a,b)=>b.v-a.v).slice(0,10);
-    bars('I 10 prodotti che incassano di più',top,r=>fE(r.v)+' · '+r.q+' pz');
-    bars('Incasso per categoria del negozio',[...cat.entries()].map(([n,v])=>({n,v})).sort((a,b)=>b.v-a.v),r=>fE(r.v)+' · '+Math.round(r.v/rev*100)+'%','Le categorie vengono dai prodotti dell\'app: quelli senza categoria finiscono in «Senza categoria».'+(D.products.some(p=>p.ebayLegacy&&p.ebayId&&!p.storeCat&&!p.scChk)?' Per prenderle da eBay: Catalogo › ⋯ › «Leggi le categorie del negozio da eBay».':''));
-    const watch=D.products.filter(p=>(p.ebayWatch||0)>=3&&(p.ebaySold||0)<=1).sort((a,b)=>b.ebayWatch-a.ebayWatch).slice(0,15);
-    const pw=el('div','panel');pw.append(el('h2','','Guardate tanto, vendute poco'),el('p','hint','Inserzioni con almeno 3 osservatori e al massimo 1 vendita: spesso il prezzo o le foto vanno rivisti. Dati aggiornati con «Importa dal negozio eBay».'));
-    if(!watch.length)pw.append(el('p','hint','Nessuna al momento.'));watch.forEach(p=>{const r=el('div','row');const b=el('button','btn sm ghost',(p.title||p.name).slice(0,70));b.type='button';b.onclick=()=>openEd(p.id);r.append(b,el('span','hint',p.ebayWatch+' osservatori · '+(p.ebaySold||0)+' vendute · '+fE(p.price)));pw.append(r);});B.append(pw);
+    bars('I 10 prodotti che incassano di più',top,r=>fE(r.v)+' · '+r.q+' pz','Tocca un prodotto per aprirlo.',r=>r.id?()=>openEd(r.id):/^\d+$/.test(str(r.num))?()=>window.open('https://www.ebay.it/itm/'+r.num,'_blank','noopener'):null);
+    const catRows=[...cat.entries()].map(([n,v])=>({n,v})).sort((a,b)=>b.v-a.v);const noCat=D.products.some(p=>p.ebayLegacy&&p.ebayId&&!p.storeCat&&!p.scChk);
+    const pc=bars('Incasso per categoria del negozio',catRows,r=>fE(r.v)+' · '+Math.round(r.v/S0.rev*100)+'%',catRows.length===1&&noCat?'Le categorie del negozio non sono ancora state lette da eBay.':'');
+    if(noCat&&MCP){const b=el('button','btn sm','Leggi le categorie da eBay');b.type='button';b.onclick=async()=>{b.disabled=true;await bulkStoreCat();loadStats();};const rw2=el('div','row');rw2.style.marginTop='10px';rw2.append(b);pc.append(rw2);}
+    /* vendono e stanno finendo */
+    const soldIds=new Set([...prod.values()].filter(r=>r.id).map(r=>r.id));const low=D.products.filter(p=>soldIds.has(p.id)&&lowStock(p)).slice(0,12);
+    if(low.length){const pl=el('div','panel');pl.append(el('h2','','Vendono e stanno finendo'),el('p','hint','Venduti in questo periodo e con pochi pezzi disponibili: riordinali o aggiorna la quantità.'));
+      const w=el('div','bars');low.forEach(p=>{const r=el('button','bar-row lk');r.type='button';const q=hasV(p)?(n=>plur(n,'1 variante quasi finita',n+' varianti quasi finite'))(p.vars.filter(v=>v.qty!=null&&v.qty<=(D.set.lowQty||2)).length):'Ne restano '+p.qty;r.append(el('span','bl',p.title||p.name),el('span','',''),el('span','bv',q));r.onclick=()=>openEd(p.id);w.append(r);});pl.append(w);B.append(pl);}
+    /* guardate tanto, vendute poco */
+    const seenE=new Set();const watch=D.products.filter(p=>(p.ebayWatch||0)>=3&&(p.ebaySold||0)<=1).sort((a,b)=>b.ebayWatch-a.ebayWatch).filter(p=>{const k=str(p.ebayId)||p.id;if(seenE.has(k))return false;seenE.add(k);return true;}).slice(0,15);
+    const pw=el('div','panel');pw.append(el('h2','','Guardate tanto, vendute poco'),el('p','hint','Almeno 3 osservatori e al massimo 1 vendita: di solito il prezzo è un po\' alto o le foto non convincono.'));
+    if(!watch.length)pw.append(el('p','hint','Nessuna al momento.'));
+    else{const w=el('div','bars');watch.forEach(p=>{const r=el('button','bar-row lk');r.type='button';r.append(el('span','bl',p.title||p.name),el('span','hint',p.ebayWatch+' osservatori · '+(p.ebaySold||0)+' vendute'),el('span','bv',fE(p.price)));r.onclick=()=>openEd(p.id);w.append(r);});pw.append(w);
+      const cb=el('button','btn sm primary','Confronta i prezzi con la concorrenza');cb.type='button';cb.onclick=()=>{sel.clear();watch.forEach(p=>sel.add(p.id));showSub('prezzi');setTimeout(()=>{const g=$('#cmpGo');if(g){g.scrollIntoView({behavior:'smooth',block:'center'});g.click();}},80);};
+      const rw=el('div','row');rw.style.marginTop='10px';rw.append(cb);pw.append(rw);}
+    B.append(pw);
   }catch(e){m.className='msg bad';m.textContent=mcpErr(e);}
   $('#bStats').disabled=false;
 }

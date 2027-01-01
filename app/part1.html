@@ -194,6 +194,9 @@ body::before{background:var(--surface)}
 .bars{display:flex;flex-direction:column;gap:8px}
 .bar-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:10px;align-items:center;font-size:14px;border-radius:6px;padding:2px 4px}
 .bar-row:hover{background:var(--surface2)}
+button.bar-row{width:100%;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}button.bar-row:hover{background:var(--surface2)}
+.trend{display:flex;align-items:flex-end;gap:3px;height:130px;padding-top:6px;border-bottom:1px solid var(--line)}.trend i{flex:1;min-width:2px;background:var(--bar);border-radius:3px 3px 0 0}.trend i:hover{opacity:.7}
+.step span.st-up{color:#1d7a3a}.step span.st-dn{color:#c0262d}
 .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt2{height:10px;background:var(--surface2);border-radius:5px;overflow:hidden}
 .bt2 i{display:block;height:100%;background:var(--bar);border-radius:0 4px 4px 0}
@@ -899,7 +902,7 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
   <div class="seg2" role="tablist"><button type="button" role="tab" data-sub="stat" aria-selected="true">Statistiche</button><button type="button" role="tab" data-sub="prezzi" aria-selected="false">Prezzi e sconti</button></div>
 <div class="sub on" id="v-stat">
   <p class="msg" id="stNo">Le statistiche si calcolano dagli ordini eBay tramite il ponte: apri l'app da claude.ai con il connettore collegato.</p>
-  <div class="bar" id="stYes" hidden><button class="btn primary" id="bStats" type="button">Aggiorna</button><select id="stDays" aria-label="Periodo" style="width:auto"><option value="30">Ultimi 30 giorni</option><option value="90" selected>Ultimi 90 giorni</option></select></div>
+  <div class="bar" id="stYes" hidden><button class="btn primary" id="bStats" type="button">Aggiorna</button><select id="stDays" aria-label="Periodo" style="width:auto"><option value="7">Ultimi 7 giorni</option><option value="30" selected>Ultimi 30 giorni</option><option value="90">Ultimi 90 giorni</option></select></div>
   <p class="msg" id="stMsg" aria-live="polite"></p>
   <div id="stBody" style="display:flex;flex-direction:column;gap:16px"></div>
 </div>

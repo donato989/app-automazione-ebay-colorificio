@@ -1318,7 +1318,8 @@ function renderOggi(fetch){
   else if(running){hero.append(el('span','hk','Al lavoro'),el('h2','','L\'AI sta scrivendo le inserzioni…'),el('p','','Puoi continuare a usare l\'app: ti avviso quando ha finito.'));const r=el('div','hrow');r.append(btn('Ferma',()=>$('#bStop').click(),''));hero.append(r);}
   else if(!D.products.length){hero.append(el('span','hk','Per iniziare'),el('h2','','Carica il tuo file Excel'),el('p','','Cartella colori, gestionale, file eBay o WooCommerce: lo riconosco da solo.'));const r=el('div','hrow');r.append(btn('Scegli il file',()=>$('#fImp').click(),'primary big'),btn('Altri modi',e=>openMenu(e.currentTarget,addItems(),'Aggiungi prodotti'),''));hero.append(r);}
   else if(todo.length){const x=todo[0];hero.classList.toggle('ok',!!x.ok);hero.append(el('span','hk','Prossima cosa da fare'),el('h2','',x.h||(x.n+' '+x.t.replace(/^./,c=>c.toLowerCase()))),el('p','',x.d));const r=el('div','hrow');r.append(btn(x.a,x.run,'primary big'));if(x.list){const v=el('button','linkbtn','Vedi quali');v.type='button';v.onclick=x.list;r.append(v);}hero.append(r);}
-  else{hero.classList.add('ok');hero.append(el('span','hk','Tutto in ordine'),el('h2','','✓ Niente da fare sulle inserzioni'),el('p','','Quando hai nuovi prodotti, carica il file Excel.'));const r=el('div','hrow');r.append(btn('Carica un file Excel',()=>$('#fImp').click(),'primary big'));hero.append(r);}
+  else{hero.classList.add('ok');if(MCP&&AI&&impPick().length){hero.append(el('span','hk','Tutto in ordine · ora puoi vendere di più'),el('h2','','Migliora le inserzioni che vendono meno'),el('p','','L\'AI sceglie 10 inserzioni e propone titoli più cercati e le specifiche che mancano. Tu approvi.'));const r=el('div','hrow');r.append(btn('✨ Migliora con l\'AI',improveWizard,'primary big'),btn('Carica un file Excel',()=>$('#fImp').click(),''));hero.append(r);}
+    else{hero.append(el('span','hk','Tutto in ordine'),el('h2','','✓ Niente da fare sulle inserzioni'),el('p','','Quando hai nuovi prodotti, carica il file Excel.'));const r=el('div','hrow');r.append(btn('Carica un file Excel',()=>$('#fImp').click(),'primary big'));hero.append(r);}}
   T.append(hero);
   const rest=(PUB.busy||running||!todo.length)?todo:todo.slice(1);
   if(rest.length){const L=el('div','tlist');L.append(el('h3','','Poi'));rest.forEach(x=>{const r=el('div','trow'+(x.w?' warn':'')+(x.ok?' ok':''));const t=el('button','tt');t.type='button';t.append(el('b','',String(x.n)),document.createTextNode(x.t));t.onclick=x.list||x.run;r.append(t,btn(x.a,x.run,'sm'));L.append(r);});T.append(L);}
@@ -1330,7 +1331,7 @@ function renderOggi(fetch){
     else{r.append(btn(SETUP.busy?'In corso…':'Fai tutto in automatico',()=>setupAll(once),'primary'));r.lastChild.disabled=SETUP.busy;}
     k.append(r);T.append(k);}
   if(D.products.length&&!PUB.busy){const f=el('div','addline');f.append(btn('+ Carica un file Excel',()=>$('#fImp').click(),'ghost'),btn('Altri modi',e=>openMenu(e.currentTarget,addItems(),'Aggiungi prodotti'),'ghost'));
-    if(MCP&&D.products.some(p=>p.ebayLegacy&&p.ebayId))f.append(btn('Migliora quelle già online',improveWizard,'ghost'));T.append(f);}
+    if(MCP&&D.products.some(p=>p.ebayLegacy&&p.ebayId))f.append(btn('✨ Migliora con l\'AI',improveWizard,'ghost'));T.append(f);}
   if(fetch)oggiFetch();
 }
 
@@ -1441,32 +1442,60 @@ async function bulkStoreCat(){
 
 /* ---------- migliora le inserzioni già online ---------- */
 let impStop=false;
+const aspCache={};
+function impPick(){const all=D.products.filter(p=>p.ebayId&&!(p.impAt&&Date.now()-p.impAt<60*864e5));
+  const seen=new Set();const uniq=all.filter(p=>{const k=str(p.ebayId);if(seen.has(k))return false;seen.add(k);return true;});
+  const a=uniq.filter(p=>(p.ebayWatch||0)>=2&&(p.ebaySold||0)<=2).sort((x,y)=>(y.ebayWatch||0)-(x.ebayWatch||0)).map(p=>({p,why:p.ebayWatch+' osservatori ma '+plur(p.ebaySold||0,'1 vendita',(p.ebaySold||0)+' vendite')}));
+  const b=uniq.filter(p=>(p.ebaySold||0)>=3&&!a.some(x=>x.p===p)).sort((x,y)=>(y.ebaySold||0)-(x.ebaySold||0)).map(p=>({p,why:'tra le più vendute ('+p.ebaySold+')'}));
+  const c=uniq.filter(p=>!a.some(x=>x.p===p)&&!b.some(x=>x.p===p)).map(p=>({p,why:'non ancora controllata'}));
+  return a.slice(0,6).concat(b.slice(0,4)).concat(c).slice(0,10);}
 function improveWizard(){
-  const all=D.products.filter(p=>p.ebayLegacy&&p.ebayId);
   if(!MCP){pMsg('Serve il ponte eBay collegato.','bad');return;}
-  if(!all.length){pMsg('Prima importa le inserzioni dal negozio eBay (Aggiungi → Dal negozio eBay).','bad');return;}
-  const chosen=new Set();
+  if(!AI){pMsg('L\'AI non è disponibile in questa vista.','bad');return;}
+  const pick=impPick();if(!pick.length){pMsg('Nessuna inserzione online da migliorare.','bad');return;}
+  const chosen=new Set(pick.map(x=>x.p.id));let props=[];let stop=false;
   openModal(box=>{
-    box.append(el('h2','','Migliora le inserzioni già online'),el('p','hint','1. Scegli le inserzioni · 2. L\'AI le riscrive col tuo modello · 3. Le controlli una per una (prima/dopo) · 4. Confermi e si aggiornano su eBay. Prezzi e quantità non cambiano. Meglio iniziare da poche.'));
-    const q=document.createElement('input');q.type='text';q.placeholder='Cerca tra le '+all.length+' inserzioni online';q.setAttribute('aria-label','Cerca inserzioni');box.append(q);
-    const fl=el('div','row');const st={all:'Tutte',todo:'Non ancora migliorate',check:'Da controllare'};const fs=document.createElement('select');fs.style.width='auto';fs.setAttribute('aria-label','Filtro');Object.entries(st).forEach(([k,l])=>fs.append(new Option(l,k)));fs.value='todo';
-    const b10=el('button','btn sm','Scegli le prime 10');b10.type='button';fl.append(fs,b10);box.append(fl);
-    const pl=el('div','picklist');box.append(pl);const n=el('p','hint');
-    const vis=()=>{const t=q.value.trim().toLowerCase();return all.filter(p=>(fs.value==='all'||(fs.value==='todo'?!p.improve:p.improve==='check'))&&(!t||(p.title||p.name).toLowerCase().includes(t)||str(p.ebayId).includes(t)));};
-    const draw=()=>{pl.replaceChildren();vis().slice(0,200).forEach(p=>{const l=el('label');const c=document.createElement('input');c.type='checkbox';c.checked=chosen.has(p.id);c.onchange=()=>{c.checked?chosen.add(p.id):chosen.delete(p.id);cnt();};
-      const tx=el('span');tx.append(document.createTextNode((p.title||p.name).slice(0,80)));tx.append(el('small','',' · '+p.ebayId+(p.improve==='check'?' · da controllare':p.improve==='online'?' · migliorata':'')));l.append(c,tx);pl.append(l);});};
-    const cnt=()=>{n.textContent=plur(chosen.size,'1 scelta','' +chosen.size+' scelte')+'.';go.disabled=!chosen.size;rv.hidden=!all.some(p=>p.improve==='check');};
-    q.oninput=draw;fs.onchange=draw;b10.onclick=()=>{vis().slice(0,10).forEach(p=>chosen.add(p.id));draw();cnt();};
-    const acts=el('div','row');const go=el('button','btn primary','Migliora con l\'AI');go.type='button';const rv=el('button','btn','Controlla quelle pronte');rv.type='button';const stp=el('button','btn','Ferma');stp.type='button';stp.hidden=true;const no=el('button','btn','Chiudi');no.type='button';no.onclick=closeModal;
-    const msg=el('p','msg');acts.append(go,rv,stp,no);box.append(n,acts,msg);draw();cnt();
-    stp.onclick=()=>{impStop=true;};
-    go.onclick=async()=>{const list=all.filter(p=>chosen.has(p.id));go.disabled=true;stp.hidden=false;impStop=false;let ok=0;
-      for(let i=0;i<list.length;i++){if(impStop)break;const p=list[i];msg.className='msg';msg.textContent=(i+1)+' di '+list.length+': leggo «'+(p.title||p.name).slice(0,40)+'» da eBay…';
-        try{if(!p.onlineHtml)await loadOnline(p);msg.textContent=(i+1)+' di '+list.length+': l\'AI riscrive «'+(p.title||p.name).slice(0,40)+'»…';const r=await genProduct(p,'adatta');if(r===true){p.improve='check';save(p);ok++;}if(r==='stop')break;}
-        catch(e){msg.className='msg bad';msg.textContent=mcpErr(e);if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required'].includes(e.code))break;}}
-      stp.hidden=true;go.disabled=false;chosen.clear();draw();cnt();renderAll();msg.className='msg ok';msg.textContent=plur(ok,'1 inserzione riscritta','' +ok+' inserzioni riscritte')+'. Ora premi «Controlla quelle pronte»: nulla cambia su eBay finché non confermi.';};
-    rv.onclick=()=>{const list=all.filter(p=>p.improve==='check');if(!list.length)return;const ch=new Set(list.map(p=>p.id));closeModal();
-      listingPreview(list[0],null,{list,chosen:ch,compare:'side',onPublish:async()=>{const ok=list.filter(p=>ch.has(p.id));const r=await runOnline(ok,{desc:true,qty:false},t=>pMsg(t));ok.forEach(p=>{if(!p.ebayDirty){p.improve='online';p.onlineHtml=htmlOf(p);p.onlineTitle=p.title;save(p);}});renderAll();pMsg(r,/Problemi/.test(r)?'bad':'ok');}});};
+    const step1=()=>{box.replaceChildren();
+      box.append(el('h2','','Migliora con l\'AI'),el('p','hint','Ho scelto le inserzioni dove conviene lavorare. Per ognuna l\'AI propone un titolo che si trova meglio nelle ricerche e le specifiche che mancano (marca, colore, formato…: sono i filtri che i clienti usano su eBay). La descrizione non la tocco. Tu approvi, poi va su eBay.'));
+      const pl=el('div','picklist');pick.forEach(x=>{const l=el('label');const c=document.createElement('input');c.type='checkbox';c.checked=chosen.has(x.p.id);c.onchange=()=>{c.checked?chosen.add(x.p.id):chosen.delete(x.p.id);go.textContent=lbl();go.disabled=!chosen.size;};
+        const t=el('span');t.append(document.createTextNode((x.p.title||x.p.name).slice(0,80)),document.createElement('br'),el('small','',x.why));l.append(c,t);pl.append(l);});
+      const lbl=()=>'Prepara le proposte ('+plur(chosen.size,'1 inserzione',chosen.size+' inserzioni')+')';
+      const r=el('div','row');const go=el('button','btn primary',lbl());go.type='button';const no=el('button','btn','Chiudi');no.type='button';no.onclick=closeModal;r.append(go,no);
+      box.append(pl,el('p','hint','Circa 10 secondi per inserzione. Su eBay non cambia niente finché non confermi.'),r);go.onclick=step2;};
+    const step2=async()=>{const list=pick.filter(x=>chosen.has(x.p.id)).map(x=>x.p);props=[];stop=false;box.replaceChildren();
+      const h=el('h2','','Preparo le proposte…');const msg=el('p','hint');const w=el('div','pbar');const bar=el('i');w.append(bar);const st=el('button','btn','Ferma');st.type='button';st.onclick=()=>{stop=true;st.disabled=true;};box.append(h,msg,w,st);
+      for(let i=0;i<list.length&&!stop;i++){const p=list[i];msg.textContent=(i+1)+' di '+list.length+': «'+(p.title||p.name).slice(0,50)+'»';bar.style.width=Math.round(i/list.length*100)+'%';
+        try{const r=await bridge('leggi_inserzione_ebay',{numero:p.ebayId});const cat=str(r.categoria_id);
+          if(cat&&!aspCache[cat]){try{aspCache[cat]=await bridge('specifiche_categoria',{categoria_id:cat});}catch(e){aspCache[cat]=[];}}
+          const asp=(aspCache[cat]||[]),cur=r.specifiche||{},dims=new Set(((r.varianti||[])[0]&&Object.keys(r.varianti[0].specifiche||{}))||[]);
+          const missing=asp.filter(a=>!Object.keys(cur).some(k=>k.toLowerCase()===str(a.nome).toLowerCase())&&!dims.has(a.nome)).slice(0,20);
+          const j=await AI.json('Lavori per il Colorificio Top Color (vernici, smalti, spray, prodotti per carrozzeria) su eBay.it. Migliora questa inserzione GIÀ ONLINE.\n1) TITOLO: massimo 80 caratteri, in italiano, con le parole che la gente cerca davvero: marca + tipo di prodotto + uso/supporto + colore o codice + formato. Niente maiuscolo urlato, niente simboli, niente parole ripetute, niente dati inventati. Se il titolo attuale è già ottimo, rimettilo IDENTICO.\n2) SPECIFICHE: compila SOLO quelle dell\'elenco MANCANTI il cui valore si ricava con certezza dal titolo o dalla descrizione. Usa se possibile uno dei valori esempio. Se non sei sicuro, non metterla. Mai inventare.\nTITOLO ATTUALE: '+str(r.titolo)+'\nSPECIFICHE GIÀ PRESENTI: '+JSON.stringify(cur)+(dims.size?'\nVARIANTI (non toccarle): '+[...dims].join(', '):'')+'\nMANCANTI: '+JSON.stringify(missing.map(a=>({nome:a.nome,esempi:(a.valori_esempio||[]).slice(0,8)})))+'\nDESCRIZIONE: '+stripTags(r.descrizione_html).replace(/\s+/g,' ').slice(0,2500)+'\nRispondi SOLO con JSON: {"titolo":"...","perche":"in 8-12 parole, cosa migliora","specifiche":{"Nome":"valore"}}');
+          const nt=str(j&&j.titolo).replace(/^["«]|["»]$/g,'').trim();const ns={};Object.entries((j&&j.specifiche)||{}).forEach(([k,v])=>{if(str(v)&&missing.some(a=>a.nome===k)&&str(v).length<=65)ns[k]=str(v);});
+          const tOk=nt&&nt!==str(r.titolo)&&nt.length<=80;
+          if(tOk||Object.keys(ns).length)props.push({p,r,cur,old:str(r.titolo),nt:tOk?nt:'',why:str(j&&j.perche),ns,okT:!!tOk,okS:new Set(Object.keys(ns))});}
+        catch(e){if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','blocked_by_policy'].includes(e.code)){msg.textContent=mcpErr(e);return;}if(e&&(e.code==='rate_limited'||e.code==='not_granted')){msg.textContent=e.code==='rate_limited'?'Troppe richieste all\'AI: riprova tra poco.':'Permesso AI negato.';break;}}}
+      step3();};
+    const step3=()=>{box.replaceChildren();
+      if(!props.length){box.append(el('h2','','Niente da migliorare'),el('p','hint','Titoli e specifiche di queste inserzioni vanno già bene.'));const no=el('button','btn','Chiudi');no.type='button';no.onclick=closeModal;box.append(no);return;}
+      box.append(el('h2','','Controlla le proposte'),el('p','hint','Togli la spunta a quello che non ti convince. Prezzi, quantità, foto e descrizione non cambiano.'));
+      const L=el('div','implist');const count=()=>props.reduce((a,x)=>a+(x.okT?1:0)+x.okS.size,0);
+      props.forEach(x=>{const c=el('div','impc');const hd=el('div','imph');const a=el('a','',x.old.slice(0,70)+(x.old.length>70?'…':''));a.href='https://www.ebay.it/itm/'+x.p.ebayId;a.target='_blank';a.rel='noopener';hd.append(a);c.append(hd);
+        if(x.nt){const l=el('label','impr');const cb=document.createElement('input');cb.type='checkbox';cb.checked=x.okT;cb.onchange=()=>{x.okT=cb.checked;upd();};const t=el('span');t.append(el('small','','Titolo nuovo ('+x.nt.length+'/80)'),document.createElement('br'),el('b','',x.nt));if(x.why)t.append(document.createElement('br'),el('small','',x.why));l.append(cb,t);c.append(l);}
+        const ks=Object.keys(x.ns);if(ks.length){const l2=el('div','imps');l2.append(el('small','','Specifiche da aggiungere'));const ch=el('div','chips');ks.forEach(k=>{const b=el('label','chipc');const cb=document.createElement('input');cb.type='checkbox';cb.checked=x.okS.has(k);cb.onchange=()=>{cb.checked?x.okS.add(k):x.okS.delete(k);upd();};b.append(cb,document.createTextNode(k+': '+x.ns[k]));ch.append(b);});l2.append(ch);c.append(l2);}
+        L.append(c);});
+      const msg=el('p','msg');const r=el('div','row');const go=el('button','btn primary','');go.type='button';const no=el('button','btn','Annulla');no.type='button';no.onclick=closeModal;r.append(go,no);
+      const upd=()=>{const n=count();go.textContent=n?'Manda su eBay ('+plur(n,'1 modifica',n+' modifiche')+')':'Niente da mandare';go.disabled=!n;};upd();
+      box.append(L,r,msg);
+      go.onclick=async()=>{go.disabled=true;no.disabled=true;let ok=0;const errs=[];
+        for(const x of props){if(!x.okT&&!x.okS.size)continue;msg.className='msg';msg.textContent='Aggiorno su eBay «'+x.old.slice(0,40)+'»…';
+          try{const a={numero:x.p.ebayId};if(x.okT)a.titolo=x.nt;if(x.okS.size){const sp=Object.assign({},x.cur);x.okS.forEach(k=>{sp[k]=x.ns[k];});a.specifiche=sp;}
+            await bridge('riscrivi_inserzione_esistente',a);
+            if(x.okT){x.p.title=x.nt;x.p.onlineTitle=x.nt;}if(x.okS.size){x.p.specs=Object.assign({},x.p.specs||{},x.cur);x.okS.forEach(k=>{x.p.specs[k]=x.ns[k];});}
+            x.p.impAt=Date.now();x.p.improve='online';save(x.p);ok++;}
+          catch(e){errs.push(x.old.slice(0,30)+': '+mcpErr(e));}}
+        props.forEach(x=>{if(!x.okT&&!x.okS.size){x.p.impAt=Date.now();save(x.p);}});
+        renderAll();closeModal();pMsg(plur(ok,'Migliorata su eBay 1 inserzione.','Migliorate su eBay '+ok+' inserzioni.')+(errs.length?' Problemi: '+errs.slice(0,3).join(' · '):''),errs.length?'bad':'ok');};};
+    step1();
   });
 }
 

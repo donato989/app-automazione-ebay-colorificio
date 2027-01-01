@@ -1326,7 +1326,7 @@ function renderOggi(fetch){
     const ul=el('ul','su-l');once.forEach(x=>{const li=el('li',SETUP.cur===x.a?'now':'');li.append(el('b','',String(x.n)),el('span','',x.t));ul.append(li);});k.append(ul);
     const r=el('div','hrow');
     if(SETUP.slow){const w=el('div','pbar');const i2=el('i');i2.style.width=Math.round(SETUP.i/Math.max(1,SETUP.n)*100)+'%';w.append(i2);k.append(el('span','hint','Leggo le inserzioni una alla volta: '+(SETUP.i+1)+' di '+SETUP.n+'. Puoi continuare a usare l\'app.'),w);r.append(btn('Ferma',()=>{SETUP.stop=true;},''));}
-    else if(SETUP.blocked){const left=D.products.filter(p=>p.ebayId&&!p.mfChk).length;k.append(el('span','hint','La lettura veloce è bloccata da Claude. La lettura una alla volta usa solo strumenti già consentiti: circa '+Math.max(1,Math.round(left*1.2/60))+' minuti per '+left+' inserzioni, e puoi fermarla e riprenderla.'));r.append(btn('Leggi una alla volta',slowRead,'primary'));}
+    else if(SETUP.blocked){const left=D.products.filter(p=>p.ebayId&&!p.mfChk).length;k.append(el('span','hint','La lettura veloce non è disponibile. La lettura una alla volta usa solo strumenti già consentiti: circa '+Math.max(1,Math.round(left*1.2/60))+' minuti per '+left+' inserzioni, e puoi fermarla e riprenderla.'));r.append(btn('Leggi una alla volta',slowRead,'primary'));}
     else{r.append(btn(SETUP.busy?'In corso…':'Fai tutto in automatico',()=>setupAll(once),'primary'));r.lastChild.disabled=SETUP.busy;}
     k.append(r);T.append(k);}
   if(D.products.length&&!PUB.busy){const f=el('div','addline');f.append(btn('+ Carica un file Excel',()=>$('#fImp').click(),'ghost'),btn('Altri modi',e=>openMenu(e.currentTarget,addItems(),'Aggiungi prodotti'),'ghost'));

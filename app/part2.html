@@ -184,10 +184,10 @@ function mcpErr(e){const c=e&&e.code;
   if(c==='not_in_manifest'||c==='approval_required'||c==='consent_required')return 'Non hai dato il permesso di usare il ponte eBay da questa pagina.';
   if(c==='server_unavailable')return 'Il ponte non risponde: riprova tra poco.';
   if(c==='selection_required')return 'Su Claude ci sono due connettori con lo stesso nome «'+BRIDGE+'»: in claude.ai → Impostazioni → Connettori eliminane uno e ricarica l\'app.';
-  if(c==='blocked_by_policy')return 'Questa funzione del connettore è bloccata dalle impostazioni di Claude.';
+  if(c==='blocked_by_policy')return 'Claude blocca la funzione «'+((e&&e.tool)||'?')+'» del connettore. Per sbloccarla: claude.ai → Impostazioni → Connettori → «'+BRIDGE+'» → nell\'elenco degli strumenti metti «'+((e&&e.tool)||'?')+'» su «Consenti sempre», poi ricarica l\'app.';
   if(/not available/i.test(String(e&&e.message)))return 'Claude non conosce ancora questa funzione del ponte: in claude.ai → Impostazioni → Connettori scollega e ricollega «'+BRIDGE+'», poi ricarica l\'app.';
   return String((e&&e.message)||'Errore sconosciuto').replace(/^Errore:\s*/,'');}
-async function bridge(tool,input){if(!MCP)throw {code:'capability_disabled',message:'Il ponte eBay funziona solo aprendo la pagina da claude.ai.'};const r=await MCP.callTool(BRIDGE,tool,input||{},{cache:false});conn('cEbay',true,'Ponte eBay collegato');return r.payload;}
+async function bridge(tool,input){if(!MCP)throw {code:'capability_disabled',message:'Il ponte eBay funziona solo aprendo la pagina da claude.ai.'};let r;try{r=await MCP.callTool(BRIDGE,tool,input||{},{cache:false});}catch(e){if(e&&typeof e==='object')try{e.tool=tool;}catch(_){}throw e;}conn('cEbay',true,'Ponte eBay collegato');return r.payload;}
 function ebayArgs(p){
   const e=D.set.ebay,m=mfrOf(p);
   const a={sku:p.sku||p.id,titolo:p.title,descrizione_html:htmlOf(p),categoria_id:String(p.ebayCat||e.cat),foto:photos(p),condizione:e.cond==='1500'?'NEW_OTHER':'NEW',specifiche:{}};
@@ -1410,7 +1410,7 @@ async function bulkStoreCat(){
     do{toast('Leggo le categorie da eBay: pagina '+pg+(tot>1?' di '+tot:'')+'…',null,'sc');const r=await bridge('categorie_inserzioni',{pagina:pg});tot=r.pagine_totali||1;
       (r.inserzioni||[]).forEach(it=>{const p=byId.get(str(it.numero));if(!p)return;seen++;scFromEbay(p,it);if(p.storeCat)found++;save(p);});pg++;}while(pg<=tot&&pg<=20);
     scRun=false;renderAll();toast('',null,'sc');pMsg('Categorie lette da eBay: '+plur(found,'1 inserzione ha','<n> inserzioni hanno').replace('<n>',found)+' una categoria del negozio'+(seen-found>0?', '+(seen-found)+' non ne hanno':'')+'.','ok');return;}
-  catch(e){if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required'].includes(e.code)){scRun=false;pMsg(mcpErr(e),'bad');return;}/* ponte vecchio: una alla volta */}
+  catch(e){if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','blocked_by_policy'].includes(e.code)){scRun=false;toast('',null,'sc');pMsg(mcpErr(e),'bad');return 'old';}/* ponte vecchio: una alla volta */}
   try{for(let i=0;i<list.length;i++){const p=list[i];toast('Leggo le categorie da eBay: '+(i+1)+' di '+list.length+'…',null,'sc');
     try{const r=await bridge('leggi_inserzione_ebay',{numero:p.ebayId});
       if(r&&!scFromEbay(p,r)){toast('',null,'sc');pMsg('Il ponte non comunica ancora la categoria del negozio: aggiorna il ponte su Cloudflare alla versione 1.12 e riprova.','bad');return;}
@@ -2145,7 +2145,7 @@ async function mfrFromEbay(){
     D.set.mfrChk=Date.now();saveSet();
     const noM=[...sample.values()].filter(x=>!withM.has(x.marca.toLowerCase())).map(x=>x.marca);
     toast('',null,'mf');pMsg('Da eBay: '+plur(seen.size,'1 marca','<n> marche').replace('<n>',seen.size)+', '+plur(withM.size,'1 con i dati del produttore','<n> con i dati del produttore').replace('<n>',withM.size)+(nf?' ('+nf+' aggiornate qui)':'')+(nb?', marca aggiunta a '+nb+' prodotti':'')+'.'+(noM.length?' Senza dati su eBay, da completare a mano: '+noM.slice(0,12).join(', ')+(noM.length>12?'…':'')+'.':''),'ok');
-  }catch(e){toast('',null,'mf');pMsg(mcpErr(e),'bad');}
+  }catch(e){toast('',null,'mf');pMsg(mcpErr(e),'bad');return 'old';}
   finally{mfrRun=false;renderMfr();renderAll();renderOggi();}
 }
 $('#mfrEbay').onclick=mfrFromEbay;

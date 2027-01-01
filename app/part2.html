@@ -1492,32 +1492,35 @@ async function loadThread(da,force){if(!MCP||MS.loading[da]||(MS.threads[da]&&!f
 const initials=n=>str(n).replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase()||'?';
 const avColor=n=>{let h=0;for(const ch of str(n))h=(h*31+ch.charCodeAt(0))%360;return 'hsl('+h+' 45% 45%)';};
 const when=d=>{if(!d)return '';const x=new Date(d),now=new Date();const same=x.toDateString()===now.toDateString();return same?x.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}):x.toLocaleDateString('it-IT',{day:'numeric',month:'short'});};
+const isSysUser=u=>/@|^ebay$|^ebay[._ -]/i.test(str(u));
 async function loadMsgs(){
   const m=$('#msgMsg');m.className='msg';m.textContent='';skel($('#msgList'),3);$('#bMsg').disabled=true;const days=+$('#msgDays').value||90;
   let qs=[],box=null,err='';
   try{const r=await bridge('messaggi',{tutte:true,giorni:30});qs=((r&&r.messaggi)||[]).filter(q=>q&&q.id);}catch(e){err=mcpErr(e);}
   try{box=await bridge('casella',{giorni:days});}catch(e){const t=mcpErr(e);if(!/sconosciut|unknown|not.?found|not_in_manifest|not available/i.test(t+' '+(e&&e.code)))err=err||t;else box={old:true};}
   const by=new Map();const key=u=>str(u).toLowerCase();
-  ((box&&box.conversazioni)||[]).forEach(c=>{by.set(key(c.utente),{da:c.utente,qs:[],tot:c.totale||0,unread:c.non_letti||0,lastDate:c.ultimo&&c.ultimo.data,lastTitle:c.ultimo&&c.ultimo.oggetto,lastText:c.ultimo&&c.ultimo.chi==='noi'?'Tu hai scritto per ultimo':'Ultimo messaggio del cliente'});});
+  ((box&&box.conversazioni)||[]).forEach(c=>{by.set(key(c.utente),{da:c.utente,qs:[],tot:c.totale||0,unread:c.non_letti||0,num:c.ultimo&&c.ultimo.numero,lastWho:c.ultimo&&c.ultimo.chi,lastDate:c.ultimo&&c.ultimo.data,lastTitle:c.ultimo&&c.ultimo.oggetto,lastText:c.ultimo&&c.ultimo.chi==='noi'?'Tu hai scritto per ultimo':isSysUser(c.utente)?'Avviso di eBay':'Aspetta una tua risposta'});});
   qs.forEach(q=>{const k=key(q.da||'?');if(!by.has(k))by.set(k,{da:q.da||'?',qs:[],tot:0,unread:0});by.get(k).qs.push(q);});
   MS.convs=[...by.values()].map(c=>{c.qs.sort((x,y)=>new Date(x.data)-new Date(y.data));const lq=c.qs[c.qs.length-1];
     if(lq&&(!c.lastDate||new Date(lq.data)>=new Date(c.lastDate))){c.lastDate=lq.data;c.lastTitle=lq.titolo;c.lastText=(lq.risposte&&lq.risposte.length)?'Tu: '+lq.risposte[lq.risposte.length-1]:lq.testo;}
-    c.open=c.qs.filter(q=>q.stato!=='Answered'&&!(q.risposte||[]).length).length;return c;})
-    .sort((x,y)=>(y.open>0)-(x.open>0)||new Date(y.lastDate||0)-new Date(x.lastDate||0));
-  const tot=MS.convs.reduce((a,c)=>a+c.open,0);
+    c.open=c.qs.filter(q=>q.stato!=='Answered'&&!(q.risposte||[]).length).length;c.sys=isSysUser(c.da);
+    if(lq&&!c.num)c.num=lq.numero;c.need=c.sys?0:(c.open||(c.lastWho==='cliente'&&!(lq&&new Date(lq.data)>=new Date(c.lastDate)&&lq.stato==='Answered')?1:0));return c;})
+    .sort((x,y)=>(x.sys-y.sys)||(y.need>0)-(x.need>0)||new Date(y.lastDate||0)-new Date(x.lastDate||0));
+  const tot=MS.convs.reduce((a,c)=>a+c.need,0);OG.msg=tot;
   if(err&&!MS.convs.length){m.className='msg bad';m.textContent=err;}
-  else m.textContent=(MS.convs.length?plur(MS.convs.length,'1 conversazione',MS.convs.length+' conversazioni'):'Nessuna conversazione')+(box&&!box.old?' negli ultimi '+days+' giorni':' negli ultimi 30 giorni')+' · '+plur(tot,'1 domanda da rispondere',tot+' domande da rispondere')+'.'+(box&&box.old?' Per vedere anche quelle più vecchie: claude.ai → Impostazioni → Connettori → TopColor eBay, scollega e ricollega il connettore, poi ricarica l\'app.':'')+(box&&box.errori&&box.errori.length?' Avviso eBay: '+box.errori.join(' | '):'');
+  else m.textContent=(MS.convs.length?plur(MS.convs.length,'1 conversazione',MS.convs.length+' conversazioni'):'Nessuna conversazione')+(box&&!box.old?' negli ultimi '+days+' giorni':' negli ultimi 30 giorni')+' · '+plur(tot,'1 cliente aspetta una risposta',tot+' clienti aspettano una risposta')+'.'+(box&&box.old?' Per vedere anche quelle più vecchie: claude.ai → Impostazioni → Connettori → TopColor eBay, scollega e ricollega il connettore, poi ricarica l\'app.':'')+(box&&box.errori&&box.errori.length?' Avviso eBay: '+box.errori.join(' | '):'');
   if(MS.sel&&!MS.convs.some(c=>c.da===MS.sel))MS.sel=null;renderInbox();$('#bMsg').disabled=false;
 }
 function renderInbox(){
   const L=$('#msgList');L.replaceChildren();const only=$('#msgOnly').checked;
-  const list=MS.convs.filter(c=>!only||c.open);
-  if(!list.length)L.append(el('p','hint conv-empty',MS.convs.length?'Nessuna domanda da rispondere.':'Premi «Aggiorna» per leggere i messaggi.'));
-  list.forEach(c=>{const b=el('button','conv'+(MS.sel===c.da?' on':'')+(c.open?' unread':''));b.type='button';
+  const list=MS.convs.filter(c=>!only||c.need);let sysH=false;
+  if(!list.length)L.append(el('p','hint conv-empty',MS.convs.length?'Nessun cliente aspetta una risposta. 👍':'Premi «Aggiorna» per leggere i messaggi.'));
+  list.forEach(c=>{if(c.sys&&!sysH){sysH=true;L.append(el('p','hint conv-sep','Avvisi automatici di eBay'));}
+    const b=el('button','conv'+(MS.sel===c.da?' on':'')+(c.need?' unread':'')+(c.sys?' sys':''));b.type='button';
     const av=el('span','av',initials(c.da));av.style.background=avColor(c.da);
     const tx=el('span','cv-t');const top=el('span','cv-top');top.append(el('b','',c.da),el('small','',when(c.lastDate)));
     tx.append(top,el('span','cv-it',str(c.lastTitle).slice(0,60)),el('span','cv-m',str(c.lastText||'').replace(/\s+/g,' ').slice(0,90)));
-    b.append(av,tx);if(c.open)b.append(el('span','cv-n',String(c.open)));
+    b.append(av,tx);if(c.need)b.append(el('span','cv-n',c.open?String(c.open):'!'));
     b.onclick=()=>{MS.sel=c.da;MS.target=null;renderInbox();renderChat();$('#inbox').classList.add('open');loadThread(c.da);};L.append(b);});
   renderChat();
 }
@@ -1527,13 +1530,13 @@ function renderChat(){
   const pend=c.qs.filter(q=>q.stato!=='Answered'&&!(q.risposte||[]).length);
   if(!MS.target||!pend.some(q=>q.id===MS.target))MS.target=pend.length?pend[pend.length-1].id:null;
   const h=el('div','chat-h');const back=el('button','btn sm ghost chat-back','←');back.type='button';back.setAttribute('aria-label','Torna alle conversazioni');back.onclick=()=>$('#inbox').classList.remove('open');
-  const av=el('span','av',initials(c.da));av.style.background=avColor(c.da);const ht=el('div','cv-t');ht.append(el('b','',c.da),el('small','hint',c.open?plur(c.open,'1 domanda da rispondere',c.open+' domande da rispondere'):(c.tot?plur(c.tot,'1 messaggio',c.tot+' messaggi')+' nella casella':'Tutto risposto')));const rf=el('button','btn sm ghost','↻');rf.type='button';rf.title='Ricarica la conversazione';rf.setAttribute('aria-label','Ricarica la conversazione');rf.onclick=()=>loadThread(c.da,true);ht.style.flex='1';h.append(back,av,ht);if(MCP)h.append(rf);C.append(h);
+  const av=el('span','av',initials(c.da));av.style.background=avColor(c.da);const ht=el('div','cv-t');ht.append(el('b','',c.da),el('small','hint',c.sys?'Avvisi automatici di eBay':c.need?(c.open>1?c.open+' domande da rispondere':'Aspetta una tua risposta'):(c.tot?plur(c.tot,'1 messaggio',c.tot+' messaggi')+' nella casella':'Tutto risposto')));const rf=el('button','btn sm ghost','↻');rf.type='button';rf.title='Ricarica la conversazione';rf.setAttribute('aria-label','Ricarica la conversazione');rf.onclick=()=>loadThread(c.da,true);ht.style.flex='1';h.append(back,av,ht);if(MCP)h.append(rf);C.append(h);
   const body=el('div','chat-b');let lastItem=null;
   const itemChip=(numero,titolo)=>{if(numero===lastItem)return;lastItem=numero;const p=D.products.find(x=>x.ebayId&&x.ebayId===str(numero));const it=el('div','chat-item');it.append(el('span','',str(titolo)||('Oggetto '+numero)));
     if(p){const ob=el('button','btn sm ghost','Apri prodotto');ob.type='button';ob.onclick=()=>openEd(p.id);it.append(ob);}else if(/^\d+$/.test(str(numero))){const a=el('a','','Vedi su eBay');a.href='https://www.ebay.it/itm/'+numero;a.target='_blank';a.rel='noopener';it.append(a);}body.append(it);};
   const th=MS.threads[c.da];
   if(Array.isArray(th)&&th.length){
-    const pendT=new Map(pend.map(q=>[normT(q.testo),q]));const titleOf=n=>{const q=c.qs.find(x=>x.numero===n);return q?q.titolo:'';};
+    const pendT=new Map(pend.map(q=>[normT(q.testo),q]));const titleOf=n=>{const q=c.qs.find(x=>x.numero===n);return q?q.titolo:(str(n)===str(c.num)?str(c.lastTitle):'');};
     th.forEach(m=>{if(m.numero)itemChip(m.numero,titleOf(m.numero)||str(m.oggetto).replace(/^.*relativo a\s*/i,'').replace(/\s*n°\s*\d+\s*$/,''));
       const q=m.chi==='cliente'?pendT.get(normT(m.testo)):null;const bb=el('div','bub '+(m.chi==='noi'?'out':'in')+(q?' pend':'')+(q&&MS.target===q.id?' tgt':''));
       bb.append(el('span','bt',str(m.testo)),el('small','',m._now?'Inviata adesso ✓':when(m.data)+(m.chi==='noi'?' · Top Color':'')+(q?' · da rispondere':'')));
@@ -1550,8 +1553,13 @@ function renderChat(){
   }
   {const dg=MS.diag&&MS.diag[c.da];if(dg&&dg.d){const d=dg.d;const line=el('div','chat-diag');line.textContent='Casella eBay: '+d.ricevuti_totali+' ricevuti, '+d.inviati_totali+' inviati · con '+c.da+': '+d.del_cliente+' suoi, '+d.a_lui+' tuoi'+(d.errori&&d.errori.length?' · errori: '+d.errori.join(' | '):'')+' · ponte '+(dg.v||'?');C.insertBefore(line,C.children[1]||null);}}
   C.append(body);setTimeout(()=>{body.scrollTop=body.scrollHeight;},0);
-  const q=c.qs.find(x=>x.id===MS.target);const f=el('div','chat-f');
-  if(!q){f.append(el('span','hint','Nessuna domanda in attesa di risposta.'));C.append(f);return;}
+  let q=c.qs.find(x=>x.id===MS.target);const f=el('div','chat-f');
+  if(!q&&!c.sys){const T=Array.isArray(th)?th:[];const lc=[...T].reverse().find(m=>m.chi==='cliente');const num=str((lc&&lc.numero)||([...T].reverse().find(m=>m.numero)||{}).numero||c.num);
+    if(/^\d+$/.test(num)){c._free=c._free||{};const k=num;q=c._free[k]=c._free[k]||{free:1,id:str(lc&&(lc.id_esterno||''))||'',numero:num,da:c.da,testo:lc?str(lc.testo):'',titolo:c.lastTitle,oggetto:lc?str(lc.oggetto):''};
+      if(lc){if(!q.id)q.id=str(lc.id_esterno||'');q.testo=str(lc.testo);q.oggetto=str(lc.oggetto);}}
+  }
+  if(!q){const a=el('a','btn sm','Rispondi dal sito eBay ↗');a.href='https://mesg.ebay.it/mesgweb/ViewMessages/0';a.target='_blank';a.rel='noopener';
+    f.append(el('span','hint grow',c.sys?'Messaggio automatico di eBay: non serve rispondere.':(Array.isArray(th)?'Questo messaggio non è legato a un oggetto, quindi si risponde dal sito eBay.':'Carico la conversazione…')));if(!c.sys&&Array.isArray(th))f.append(a);C.append(f);return;}
   const ta=document.createElement('textarea');ta.rows=3;ta.id='msgReply';ta.placeholder='Scrivi la risposta a '+c.da+'…';ta.setAttribute('aria-label','Risposta a '+c.da);ta.value=q._draft||'';ta.oninput=()=>{q._draft=ta.value;};
   const r=el('div','row');const sm=el('span','hint grow','');const ab=el('button','btn sm','Prepara con l\'AI');ab.type='button';ab.hidden=!AI;const sb=el('button','btn sm primary','Invia');sb.type='button';
   ab.onclick=async()=>{ab.disabled=true;ab.textContent='Scrivo…';try{const p=D.products.find(x=>x.ebayId&&x.ebayId===str(q.numero));const info=p?{titolo:p.title,marca:p.brand,tipo:p.type,formato:p.size,prezzo:p.price,varianti:hasV(p)?p.vars.slice(0,40).map(v=>v.label):undefined,descrizione:stripTags(htmlOf(p)).slice(0,2500)}:{titolo:q.titolo};
@@ -1559,9 +1567,10 @@ function renderChat(){
       const t=await AI('Sei il servizio clienti del Colorificio Top Color su eBay. Rispondi in italiano all\'ultima domanda del cliente: cortese, chiaro, breve (massimo 6 righe), dai del lei. Usa solo le informazioni fornite; se non sai qualcosa dillo e proponi di verificare. Informazioni del negozio: spedizione entro 24 ore lavorative con GLS e tracking; fattura su richiesta con dati fiscali.'+(str(D.set.notes)?' Note del negozio: '+str(D.set.notes):'')+'\nPRODOTTO: '+JSON.stringify(info)+'\nCONVERSAZIONE FINORA:\n'+storia+'\nULTIMA DOMANDA di '+q.da+': '+q.testo+'\nScrivi solo il testo della risposta, firmato «Top Color».',{modelTier:'default',cache:false});
       ta.value=str(t.text);q._draft=ta.value;}catch(e){sm.textContent='L\'AI non ha risposto: riprova.';}ab.disabled=false;ab.textContent='Riscrivi con l\'AI';};
   sb.onclick=async()=>{const txt=ta.value.trim();if(!txt){sm.textContent='Scrivi la risposta.';return;}sb.disabled=true;sm.textContent='Invio…';
-    try{await bridge('rispondi_messaggio',{id:str(q.id),numero:str(q.numero),destinatario:str(q.da),testo:txt});q._sent=(q._sent||[]).concat([txt]);if(Array.isArray(MS.threads[q.da]))MS.threads[q.da].push({chi:'noi',testo:txt,data:new Date().toISOString(),numero:q.numero,_now:true});q.stato='Answered';q._draft='';c.open=Math.max(0,c.open-1);MS.target=null;if(OG.msg>0)OG.msg--;renderInbox();toast('Risposta inviata a '+q.da+'.','ok','msg');}
+    try{const arg={numero:str(q.numero),destinatario:str(q.da),testo:txt};if(str(q.id))arg.id=str(q.id);if(q.free)arg.oggetto=('Re: '+str(q.titolo||q.oggetto||'il suo messaggio').replace(/^(re:\s*)+/i,'')).slice(0,100);
+      await bridge('rispondi_messaggio',arg);q._sent=(q._sent||[]).concat([txt]);if(q.free){c.need=0;c.lastWho='noi';c.lastText='Tu: '+txt;}if(Array.isArray(MS.threads[q.da]))MS.threads[q.da].push({chi:'noi',testo:txt,data:new Date().toISOString(),numero:q.numero,_now:true});q.stato='Answered';q._draft='';c.open=Math.max(0,c.open-1);if(!q.free)c.need=c.open;{const n=MS.convs.reduce((a,x)=>a+(x.need||0),0);const mm=$('#msgMsg');if(mm)mm.textContent=mm.textContent.replace(/·.*$/,'· '+(n>0?plur(n,'1 cliente aspetta una risposta',n+' clienti aspettano una risposta'):'nessun cliente aspetta una risposta')+'.');}MS.target=null;if(OG.msg>0)OG.msg--;renderInbox();toast('Risposta inviata a '+q.da+'.','ok','msg');}
     catch(e){sb.disabled=false;sm.textContent=mcpErr(e);}};
-  r.append(sm,ab,sb);f.append(el('span','hint chat-to','Rispondi a: «'+str(q.testo).slice(0,70)+(str(q.testo).length>70?'…':'')+'»'),ta,r);C.append(f);
+  r.append(sm,ab,sb);f.append(el('span','hint chat-to',q.testo?'Rispondi a: «'+str(q.testo).slice(0,70)+(str(q.testo).length>70?'…':'')+'»':'Scrivi a '+c.da),ta,r);C.append(f);
 }
 $('#bMsg').onclick=loadMsgs;$('#msgOnly').onchange=renderInbox;$('#msgDays').onchange=loadMsgs;
 

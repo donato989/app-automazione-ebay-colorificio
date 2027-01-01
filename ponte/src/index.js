@@ -816,7 +816,7 @@ const TOOLS = [
       const mine = inbox.filter((m) => m.da.toLowerCase() === who).map((m) => ({ ...m, chi: 'cliente' }))
         .concat(sent.filter((m) => m.a.toLowerCase() === who || (!m.a && m.oggetto.toLowerCase().includes(who))).map((m) => ({ ...m, chi: 'noi' })))
         .sort((p, q) => new Date(p.data) - new Date(q.data)).slice(-40);
-      const body = new Map();
+      const body = new Map(), ext = new Map();
       for (let i = 0; i < mine.length; i += 10) {
         const ids = mine.slice(i, i + 10).map((m) => `<MessageID>${xesc(m.id)}</MessageID>`).join('');
         const { x } = await trading(env, 'GetMyMessages', `<DetailLevel>ReturnMessages</DetailLevel><MessageIDs>${ids}</MessageIDs>`);
@@ -828,19 +828,31 @@ const TOOLS = [
             t = (ui ? ui[1] : html).replace(/<br\s*\/?>/gi, '\n').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
           }
           body.set(xone(m, 'MessageID'), t.slice(0, 2000));
+          if (xone(m, 'ExternalMessageID')) ext.set(xone(m, 'MessageID'), xone(m, 'ExternalMessageID'));
         });
       }
-      return { versione: VERSION, utente: a.utente, giorni: days, diagnostica: { ricevuti_totali: inbox.length, inviati_totali: sent.length, del_cliente: mine.filter((m) => m.chi === 'cliente').length, a_lui: mine.filter((m) => m.chi === 'noi').length, mittenti_esempio: [...new Set(inbox.slice(0, 5).map((m) => m.da))], destinatari_esempio: [...new Set(sent.slice(0, 5).map((m) => m.a || '(vuoto)'))], errori: errs }, messaggi: mine.map((m) => ({ id: m.id, chi: m.chi, testo: body.get(m.id) || '', data: m.data, numero: m.numero, oggetto: m.oggetto })).filter((m) => m.testo) };
+      return { versione: VERSION, utente: a.utente, giorni: days, diagnostica: { ricevuti_totali: inbox.length, inviati_totali: sent.length, del_cliente: mine.filter((m) => m.chi === 'cliente').length, a_lui: mine.filter((m) => m.chi === 'noi').length, mittenti_esempio: [...new Set(inbox.slice(0, 5).map((m) => m.da))], destinatari_esempio: [...new Set(sent.slice(0, 5).map((m) => m.a || '(vuoto)'))], errori: errs }, messaggi: mine.map((m) => ({ id: m.id, id_esterno: ext.get(m.id) || '', chi: m.chi, testo: body.get(m.id) || '', data: m.data, numero: m.numero, oggetto: m.oggetto })).filter((m) => m.testo) };
     },
   },
   {
     name: 'rispondi_messaggio',
-    description: 'Invia la risposta a una domanda di un acquirente su eBay.',
-    inputSchema: S({ id: str('ID del messaggio a cui rispondi'), numero: str('Numero oggetto'), destinatario: str('Nome utente dell\'acquirente'), testo: str('Testo della risposta') }, ['id', 'numero', 'destinatario', 'testo']),
+    description: 'Invia la risposta a un cliente su eBay: a una domanda (id del messaggio) o a qualunque messaggio della casella legato a un oggetto (anche dopo l\'acquisto).',
+    inputSchema: S({ id: str('ID del messaggio a cui rispondi (id_esterno se c\'è)'), numero: str('Numero oggetto'), destinatario: str('Nome utente dell\'acquirente'), testo: str('Testo della risposta'), oggetto: str('Oggetto della conversazione, facoltativo') }, ['numero', 'destinatario', 'testo']),
     run: async (env, a) => {
       if (!String(a.testo || '').trim()) throw new Error('Il testo è vuoto.');
-      await trading(env, 'AddMemberMessageRTQ', `<ItemID>${xesc(a.numero)}</ItemID><MemberMessage><Body>${xesc(String(a.testo).slice(0, 2000))}</Body><ParentMessageID>${xesc(a.id)}</ParentMessageID><RecipientID>${xesc(a.destinatario)}</RecipientID><DisplayToPublic>false</DisplayToPublic></MemberMessage>`);
-      return { esito: 'inviata', a: a.destinatario };
+      if (!/^\d+$/.test(String(a.numero || ''))) throw new Error('Questo messaggio non è legato a un oggetto: rispondi dal sito eBay.');
+      const body = xesc(String(a.testo).slice(0, 2000));
+      let primo = '';
+      if (a.id) {
+        try {
+          await trading(env, 'AddMemberMessageRTQ', `<ItemID>${xesc(a.numero)}</ItemID><MemberMessage><Body>${body}</Body><ParentMessageID>${xesc(a.id)}</ParentMessageID><RecipientID>${xesc(a.destinatario)}</RecipientID><DisplayToPublic>false</DisplayToPublic></MemberMessage>`);
+          return { esito: 'inviata', a: a.destinatario, modo: 'risposta' };
+        } catch (e) { primo = e.message; }
+      }
+      try {
+        await trading(env, 'AddMemberMessageAAQToPartner', `<ItemID>${xesc(a.numero)}</ItemID><MemberMessage><Body>${body}</Body><QuestionType>General</QuestionType><RecipientID>${xesc(a.destinatario)}</RecipientID><Subject>${xesc(String(a.oggetto || 'Top Color: risposta al suo messaggio').slice(0, 100))}</Subject></MemberMessage>`);
+        return { esito: 'inviata', a: a.destinatario, modo: 'messaggio all\'acquirente' };
+      } catch (e) { throw new Error(primo ? primo + ' | ' + e.message : e.message); }
     },
   },
   {

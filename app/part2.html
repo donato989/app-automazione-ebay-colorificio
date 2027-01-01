@@ -416,6 +416,15 @@ function probsOf(p){if(p.published)return [];const s=stateOf(p);if(s==='nuovo'||
   if(!storeCatOf(p)&&storeCats().length)out.add('nocat');return [...out];}
 function probGroups(){const g={};D.products.forEach(p=>probsOf(p).forEach(k=>{(g[k]=g[k]||[]).push(p);}));return g;}
 let probKey='';
+/* doppioni: la stessa inserzione eBay presente più volte nell'app */
+function dupGroups(){const m=new Map();D.products.forEach(p=>{const k=str(p.ebayId);if(!k)return;if(!m.has(k))m.set(k,[]);m.get(k).push(p);});return [...m.values()].filter(g=>g.length>1);}
+const emptyV=v=>v==null||v===''||(Array.isArray(v)&&!v.length)||(typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length);
+function richness(p){return (hasD(p)?8:0)+(str(p.photo)?4:0)+(p.storeCat?2:0)+(p.cost!=null?2:0)+(p.vars&&p.vars.length?1:0)+((p.upd||0)/1e13);}
+function mergeDups(){const G=dupGroups();if(!G.length)return;let rm=0;
+  G.forEach(g=>{g.sort((a,b)=>richness(b)-richness(a));const keep=g[0];
+    g.slice(1).forEach(o=>{Object.keys(o).forEach(k=>{if(k==='id'||k==='_s')return;if(emptyV(keep[k])&&!emptyV(o[k]))keep[k]=o[k];});D.products=D.products.filter(x=>x!==o);dirty.add(o.id);if(!CL.ok)D.del.push(o.id);sel.delete(o.id);rm++;});
+    save(keep);});
+  save();renderAll();renderOggi();toast(plur(rm,'Tolto 1 doppione','Tolti '+rm+' doppioni')+': per ogni inserzione ho tenuto una copia sola con tutte le informazioni. Su eBay non è cambiato niente.','ok','dup');}
 function counts(){const c={nuovo:0,sistemare:0,pronta:0,pubblicata:0,scorte:0};D.products.forEach(p=>{const s=stateOf(p);if(s==='errore'||s==='lavoro')c.nuovo++;else c[s]++;if(lowStock(p))c.scorte++;});return c;}
 function renderFlow(){
   const c=counts(),f=$('#flow');f.replaceChildren();
@@ -1274,6 +1283,8 @@ function renderOggi(fetch){
   Object.keys(PG).filter(k=>!PG[k].w&&G[k]).forEach(k=>{const L=G[k],g=PG[k];todo.push({n:L.length,h:L.length+(L.length===1?' prodotto ':' prodotti ')+g.t.replace(/^./,c=>c.toLowerCase()),t:g.t,a:g.a==='Apri il primo'?(L.length>1?'Sistemali uno alla volta':'Sistemalo'):g.a,run:()=>{if(g.open)openEd(L[0].id);else g.run(L.map(p=>p.id));},list:()=>goList(k),d:k==='scrivere'?'L\'AI scrive titolo, descrizione e prezzo: tu poi controlli.':'Finché non li sistemi non possono andare online.'});});
   if(ready.length)todo.push({n:ready.length,t:ready.length===1?'Inserzione pronta da mettere online':'Inserzioni pronte da mettere online',a:MCP?'Guardale e mettile online':'Crea il file per eBay',run:pubReady,ok:1,d:'Prima di mandarle a eBay le vedi una per una come le vedrà il cliente.'});
   if(pend)todo.push({n:pend,t:pend===1?'Modifica da mandare su eBay':'Modifiche da mandare su eBay',a:'Mandale su eBay',run:()=>$('#bBulk').click(),d:'Prezzi, quantità o testi che hai cambiato qui e su eBay sono ancora vecchi.'});
+  {const dg=dupGroups();if(dg.length){const n=dg.reduce((a,g)=>a+g.length-1,0);todo.push({n,t:n===1?'Prodotto doppio (la stessa inserzione eBay due volte)':'Prodotti doppi (la stessa inserzione eBay più volte)',a:'Unisci i doppioni',run:mergeDups,w:1,d:'Tengo una copia sola per inserzione, con tutte le informazioni. eBay non cambia.'});}}
+  if(MCP&&storeCats().length){const nc=D.products.filter(p=>p.ebayLegacy&&p.ebayId&&!p.storeCat&&!p.scChk).length;if(nc>5)todo.push({n:nc,t:'Inserzioni online senza la categoria del negozio nell\'app',a:'Leggile da eBay',run:bulkStoreCat,w:1,d:'Servono per l\'incasso per categoria in Analisi e per i filtri del catalogo.'});}
   Object.keys(PG).filter(k=>PG[k].w&&G[k]).forEach(k=>{const L=G[k],g=PG[k];todo.push({n:L.length,h:L.length+(L.length===1?' prodotto: ':' prodotti: ')+g.t.replace(/^./,c=>c.toLowerCase()),t:g.t,a:g.a,run:()=>g.run(L.map(p=>p.id)),list:()=>goList(k),w:1,d:'Non blocca la pubblicazione, ma è meglio sistemarlo.'});});
   const hero=el('div','hero');
   if(PUB.busy||PUB.done){hero.classList.add('pub');const pc=Math.round((PUB.busy?PUB.i:PUB.n)/PUB.n*100);
@@ -1287,7 +1298,7 @@ function renderOggi(fetch){
   else{hero.classList.add('ok');hero.append(el('span','hk','Tutto in ordine'),el('h2','','✓ Niente da fare sulle inserzioni'),el('p','','Quando hai nuovi prodotti, carica il file Excel.'));const r=el('div','hrow');r.append(btn('Carica un file Excel',()=>$('#fImp').click(),'primary big'));hero.append(r);}
   T.append(hero);
   const rest=(PUB.busy||running||!todo.length)?todo:todo.slice(1);
-  if(rest.length){const L=el('div','todo');L.append(el('h3','','Poi'));rest.forEach(x=>{const r=el('div','trow'+(x.w?' warn':'')+(x.ok?' ok':''));const t=el('button','tt');t.type='button';t.append(el('b','',String(x.n)),document.createTextNode(x.t));t.onclick=x.list||x.run;r.append(t,btn(x.a,x.run,'sm'));L.append(r);});T.append(L);}
+  if(rest.length){const L=el('div','tlist');L.append(el('h3','','Poi'));rest.forEach(x=>{const r=el('div','trow'+(x.w?' warn':'')+(x.ok?' ok':''));const t=el('button','tt');t.type='button';t.append(el('b','',String(x.n)),document.createTextNode(x.t));t.onclick=x.list||x.run;r.append(t,btn(x.a,x.run,'sm'));L.append(r);});T.append(L);}
   if(D.products.length&&!PUB.busy){const f=el('div','addline');f.append(btn('+ Carica un file Excel',()=>$('#fImp').click(),'ghost'),btn('Altri modi',e=>openMenu(e.currentTarget,addItems(),'Aggiungi prodotti'),'ghost'));
     if(MCP&&D.products.some(p=>p.ebayLegacy&&p.ebayId))f.append(btn('Migliora quelle già online',improveWizard,'ghost'));T.append(f);}
   if(today.childNodes.length){today.prepend(el('span','tk','Vendite:'));T.append(today);}
@@ -1384,6 +1395,12 @@ async function bulkStoreCat(){
   const list=D.products.filter(p=>p.ebayLegacy&&p.ebayId&&!p.storeCat&&!p.scChk);
   if(!list.length){pMsg('Tutte le inserzioni online sono già state controllate.','ok');return;}
   scRun=true;let found=0,err=0;
+  /* via veloce (ponte 1.19): 200 inserzioni per richiesta */
+  try{const byId=new Map(list.map(p=>[str(p.ebayId),p]));let pg=1,tot=1,seen=0;
+    do{toast('Leggo le categorie da eBay: pagina '+pg+(tot>1?' di '+tot:'')+'…',null,'sc');const r=await bridge('categorie_inserzioni',{pagina:pg});tot=r.pagine_totali||1;
+      (r.inserzioni||[]).forEach(it=>{const p=byId.get(str(it.numero));if(!p)return;seen++;scFromEbay(p,it);if(p.storeCat)found++;save(p);});pg++;}while(pg<=tot&&pg<=20);
+    scRun=false;renderAll();toast('',null,'sc');pMsg('Categorie lette da eBay: '+plur(found,'1 inserzione ha','<n> inserzioni hanno').replace('<n>',found)+' una categoria del negozio'+(seen-found>0?', '+(seen-found)+' non ne hanno':'')+'.','ok');return;}
+  catch(e){if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required'].includes(e.code)){scRun=false;pMsg(mcpErr(e),'bad');return;}/* ponte vecchio: una alla volta */}
   try{for(let i=0;i<list.length;i++){const p=list[i];toast('Leggo le categorie da eBay: '+(i+1)+' di '+list.length+'…',null,'sc');
     try{const r=await bridge('leggi_inserzione_ebay',{numero:p.ebayId});
       if(r&&!scFromEbay(p,r)){toast('',null,'sc');pMsg('Il ponte non comunica ancora la categoria del negozio: aggiorna il ponte su Cloudflare alla versione 1.12 e riprova.','bad');return;}

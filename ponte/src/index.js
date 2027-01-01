@@ -28,7 +28,7 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
-const VERSION = '1.18.0';
+const VERSION = '1.19.0';
 
 /* ---------------- utilità ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -611,6 +611,19 @@ const TOOLS = [
       const al = (x.match(/<ActiveList>[\s\S]*<\/ActiveList>/) || [''])[0];
       const items = xall(al, 'Item').map(parseItem);
       return { pagina: pg, pagine_totali: parseInt(xone(al, 'TotalNumberOfPages') || '1', 10), totale: parseInt(xone(al, 'TotalNumberOfEntries') || String(items.length), 10), inserzioni: items };
+    },
+  },
+  {
+    name: 'categorie_inserzioni',
+    description: 'Per tutte le inserzioni attive dice in quale categoria del negozio eBay si trovano (ID categoria del negozio e categoria eBay). 200 per pagina: molto più veloce che leggerle una alla volta.',
+    inputSchema: S({ pagina: num('Pagina, da 1') }),
+    annotations: { readOnlyHint: true },
+    run: async (env, a) => {
+      const pg = Math.max(1, parseInt(a.pagina || 1, 10));
+      const from = new Date(Date.now() - 864e5).toISOString(), to = new Date(Date.now() + 119 * 864e5).toISOString();
+      const { x } = await trading(env, 'GetSellerList', `<EndTimeFrom>${from}</EndTimeFrom><EndTimeTo>${to}</EndTimeTo><GranularityLevel>Fine</GranularityLevel><IncludeVariations>false</IncludeVariations><Pagination><EntriesPerPage>200</EntriesPerPage><PageNumber>${pg}</PageNumber></Pagination><OutputSelector>ItemArray.Item.ItemID</OutputSelector><OutputSelector>ItemArray.Item.Storefront</OutputSelector><OutputSelector>ItemArray.Item.PrimaryCategory.CategoryID</OutputSelector><OutputSelector>ItemArray.Item.SellingStatus.ListingStatus</OutputSelector><OutputSelector>PaginationResult</OutputSelector>`);
+      const items = xall(x, 'Item').map((it) => ({ numero: xone(it, 'ItemID'), categoria_negozio_id: xone(it, 'StoreCategoryID') || '', categoria_negozio2_id: (xone(it, 'StoreCategory2ID') || '').replace(/^0$/, ''), categoria_id: xone(it, 'CategoryID') || '', stato: xone(it, 'ListingStatus') || '' })).filter((i) => i.numero && (!i.stato || i.stato === 'Active'));
+      return { pagina: pg, pagine_totali: parseInt(xone(x, 'TotalNumberOfPages') || '1', 10), totale: parseInt(xone(x, 'TotalNumberOfEntries') || String(items.length), 10), inserzioni: items };
     },
   },
   {

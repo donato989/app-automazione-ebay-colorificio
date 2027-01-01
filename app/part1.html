@@ -645,6 +645,15 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
   #v-prodotti .vhead #bMore{grid-column:3;grid-row:1}
   #v-prodotti .vhead #syncInfo{grid-column:1/-1;justify-self:start;font-size:13px}
   .selall .lg{display:none}.selall .sm{display:inline}
+  #v-prodotti .bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px}
+  #v-prodotti .bar #q{grid-column:1/-1}
+  #v-prodotti .bar select{font-size:15px;padding-block:9px;min-width:0;width:100%}
+  #v-prodotti .bar .selall{font-size:14px;gap:6px}
+  #v-prodotti .fchips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-4px;padding-inline:4px}
+  #v-prodotti .fchips::-webkit-scrollbar{display:none}
+  #v-prodotti .pend{padding:8px 10px;flex-wrap:nowrap;font-size:14px}
+  #v-prodotti .pend .btn:not(.primary){display:none}
+  #v-prodotti .list{padding-bottom:84px}
   .li{grid-template-columns:28px auto auto minmax(0,1fr);grid-template-areas:"c n n n" "c p q s";column-gap:10px}
   .li .nm{grid-area:n}.li .pr{grid-area:p;font-weight:700}.li .qt{grid-area:q;color:var(--muted)}
   .li .qt:not(.none)::after{content:" pz"}

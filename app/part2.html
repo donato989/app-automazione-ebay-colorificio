@@ -2157,7 +2157,8 @@ async function mfrFromEbay(){
         if(p&&!str(p.brand)&&str(it.marca)){p.brand=str(it.marca);save(p);nb++;}
         if(!marca)return;seen.add(marca.toLowerCase());if(!sample.has(marca.toLowerCase()))sample.set(marca.toLowerCase(),{marca,numero:str(it.numero)});
         if(it.produttore){withM.add(marca.toLowerCase());nf+=mfrMerge(marca,it.produttore);}});
-      pg++;}while(pg<=tot&&pg<=20);
+      if(pg===1&&(r.inserzioni||[]).length>=20&&!(r.inserzioni||[]).some(it=>str(it.marca)||it.produttore)){toast('',null,'mf');SETUP.blocked=true;renderOggi();pMsg('La lettura veloce dei produttori non è disponibile con questo ponte: usa «Leggi una alla volta» in Lavora (o aggiorna il ponte alla 1.20).','bad');return 'old';}
+      pg++;}while(pg<=tot&&pg<=30);
     /* riserva: una inserzione per marca, se l'elenco non riporta i dati */
     const miss=[...sample.values()].filter(x=>!withM.has(x.marca.toLowerCase())).slice(0,60);
     for(let i=0;i<miss.length;i++){toast('Controllo i produttori: '+(i+1)+' di '+miss.length+'…',null,'mf');

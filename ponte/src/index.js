@@ -28,7 +28,7 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
-const VERSION = '1.19.0';
+const VERSION = '1.20.0';
 
 /* ---------------- utilità ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -639,21 +639,29 @@ const TOOLS = [
   },
   {
     name: 'produttori_inserzioni',
-    description: 'Per le inserzioni attive legge marca e dati del produttore (GPSR: nome, indirizzo, email…) e della persona responsabile UE, se presenti. 100 per pagina.',
+    description: 'Per le inserzioni attive legge marca e dati del produttore (GPSR: nome, indirizzo, email...) e della persona responsabile UE, se presenti. 40 per pagina.',
     inputSchema: S({ pagina: num('Pagina, da 1') }),
     annotations: { readOnlyHint: true },
     run: async (env, a) => {
       const pg = Math.max(1, parseInt(a.pagina || 1, 10));
       const from = new Date(Date.now() - 864e5).toISOString(), to = new Date(Date.now() + 119 * 864e5).toISOString();
-      const { x } = await trading(env, 'GetSellerList', `<EndTimeFrom>${from}</EndTimeFrom><EndTimeTo>${to}</EndTimeTo><DetailLevel>ReturnAll</DetailLevel><IncludeVariations>false</IncludeVariations><Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>${pg}</PageNumber></Pagination><OutputSelector>ItemArray.Item.ItemID</OutputSelector><OutputSelector>ItemArray.Item.ItemSpecifics</OutputSelector><OutputSelector>ItemArray.Item.Regulatory</OutputSelector><OutputSelector>ItemArray.Item.ProductListingDetails</OutputSelector><OutputSelector>ItemArray.Item.SellingStatus.ListingStatus</OutputSelector><OutputSelector>PaginationResult</OutputSelector>`);
-      const items = xall(x, 'Item').map((it) => {
-        const isx = (it.match(/<ItemSpecifics>[\s\S]*?<\/ItemSpecifics>/) || [''])[0];
-        let marca = '';
-        xall(isx, 'NameValueList').forEach((n) => { if (/^(marca|brand)$/i.test(xone(n, 'Name'))) marca = marca || xone(n, 'Value'); });
-        if (!marca) marca = xone((it.match(/<BrandMPN>[\s\S]*?<\/BrandMPN>/) || [''])[0], 'Brand');
-        return { numero: xone(it, 'ItemID'), marca, stato: xone(it, 'ListingStatus'), ...regOut(it) };
-      }).filter((i) => i.numero && (!i.stato || i.stato === 'Active'));
-      return { pagina: pg, pagine_totali: parseInt(xone(x, 'TotalNumberOfPages') || '1', 10), totale: parseInt(xone(x, 'TotalNumberOfEntries') || String(items.length), 10), inserzioni: items };
+      const { x } = await trading(env, 'GetSellerList', `<EndTimeFrom>${from}</EndTimeFrom><EndTimeTo>${to}</EndTimeTo><GranularityLevel>Coarse</GranularityLevel><Pagination><EntriesPerPage>40</EntriesPerPage><PageNumber>${pg}</PageNumber></Pagination><OutputSelector>ItemArray.Item.ItemID</OutputSelector><OutputSelector>ItemArray.Item.SellingStatus.ListingStatus</OutputSelector><OutputSelector>PaginationResult</OutputSelector>`);
+      const ids = xall(x, 'Item').filter((it) => !xone(it, 'ListingStatus') || xone(it, 'ListingStatus') === 'Active').map((it) => xone(it, 'ItemID')).filter(Boolean);
+      const items = [], errori = [];
+      for (let i = 0; i < ids.length; i += 8) {
+        await Promise.all(ids.slice(i, i + 8).map(async (id) => {
+          try {
+            const { x: gx } = await trading(env, 'GetItem', `<ItemID>${xesc(id)}</ItemID><DetailLevel>ReturnAll</DetailLevel><IncludeItemSpecifics>true</IncludeItemSpecifics><OutputSelector>Item.ItemID</OutputSelector><OutputSelector>Item.ItemSpecifics</OutputSelector><OutputSelector>Item.Regulatory</OutputSelector><OutputSelector>Item.ProductListingDetails</OutputSelector><OutputSelector>Item.Storefront</OutputSelector>`);
+            const it = (gx.match(/<Item>[\s\S]*<\/Item>/) || [''])[0].replace(/<Variations>[\s\S]*<\/Variations>/, '');
+            const isx = (it.match(/<ItemSpecifics>[\s\S]*?<\/ItemSpecifics>/) || [''])[0];
+            let marca = '';
+            xall(isx, 'NameValueList').forEach((n) => { if (/^(marca|brand)$/i.test(xone(n, 'Name'))) marca = marca || xone(n, 'Value'); });
+            if (!marca) marca = xone((it.match(/<BrandMPN>[\s\S]*?<\/BrandMPN>/) || [''])[0], 'Brand');
+            items.push({ numero: id, marca, categoria_negozio_id: xone(it, 'StoreCategoryID') || '', ...regOut(it) });
+          } catch (e) { errori.push(id + ': ' + e.message); }
+        }));
+      }
+      return { versione: VERSION, pagina: pg, pagine_totali: parseInt(xone(x, 'TotalNumberOfPages') || '1', 10), totale: parseInt(xone(x, 'TotalNumberOfEntries') || String(ids.length), 10), inserzioni: items, errori };
     },
   },
   {

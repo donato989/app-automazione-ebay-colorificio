@@ -750,6 +750,11 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
   .wfmt td{padding:4px}
 }
 
+/* impostazioni a schede */
+#v-impo .panel.ithide{display:none!important}
+.subnav button[aria-selected="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.sclist{columns:2;column-gap:20px}.sclist>*{break-inside:avoid;margin-bottom:6px}
+@media(max-width:900px){.sclist{columns:1}}
 /* interruttore tema */
 .thbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
 .thbtn:hover{background:var(--surface2)}
@@ -965,8 +970,8 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
 <!-- IMPOSTAZIONI -->
 <section class="view" id="v-impo" aria-label="Impostazioni">
   <div class="vhead"><h1>Impostazioni</h1><span class="sp"></span><button class="btn sm" id="openOnb" type="button">Primi passi</button></div>
-  <nav class="subnav" aria-label="Sezioni delle impostazioni"><button type="button" data-go="s-ebay">Inserzioni</button><button type="button" data-go="s-cat">Categorie</button><button type="button" data-go="s-tpl">Descrizione</button><button type="button" data-go="s-mfr">Produttori</button><button type="button" data-go="s-ponte">Ponte</button><button type="button" data-go="s-avvisi">Avvisi</button><button type="button" data-go="s-dati">Dati</button></nav>
-  <div class="panel" id="s-ebay">
+  <nav class="subnav" role="tablist" aria-label="Sezioni delle impostazioni"><button type="button" role="tab" data-it="ebay">Inserzioni</button><button type="button" role="tab" data-it="cat">Categorie</button><button type="button" role="tab" data-it="tpl">Descrizione</button><button type="button" role="tab" data-it="mfr">Produttori</button><button type="button" role="tab" data-it="ponte">Ponte e avvisi</button><button type="button" role="tab" data-it="dati">Dati</button></nav>
+  <div class="panel" id="s-ebay" data-it="ebay">
     <h2>Inserzioni eBay</h2>
     <p class="hint">Valori usati nel file da caricare su Seller Hub → Report → Caricamenti. Le policy sono quelle del tuo account eBay.</p>
     <div class="grid">
@@ -981,43 +986,45 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
       <label class="field"><span>Policy pagamento</span><select id="ePayP"></select></label>
     </div>
   </div>
-  <div class="panel" id="s-cat">
+  <div class="panel" id="s-cat" data-it="cat">
     <h2>Categorie del tuo negozio eBay</h2>
     <p class="hint">Le categorie del menu del tuo negozio. Le ho prese dal tuo modello: con il ponte collegato puoi rileggerle dal negozio. In ogni prodotto scegli dove metterlo; l'AI ne propone una quando scrive l'inserzione.</p>
-    <div id="scList" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div id="scList" class="sclist"></div>
     <div class="row"><button class="btn sm" id="scAdd" type="button">+ Aggiungi categoria</button><button class="btn sm" id="scRead" type="button" hidden>Leggi le categorie dal negozio eBay</button><span class="hint" id="scInfo"></span></div>
     <p class="msg" id="scMsg" aria-live="polite"></p>
   </div>
-  <div class="panel" id="s-tpl">
+  <div class="panel" id="s-tpl" data-it="tpl">
     <h2>Modello della descrizione</h2>
     <p class="hint">Il tuo modello Top Color, preso da Jarvis. Titolo ({{TITOLO}}), foto ({{IMMAGINE_URL}}) e scheda tecnica ({{SCHEDA_TECNICA_URL}}) li inserisco io. Con «Adatta il modello» l'AI parte da qui e lo modifica per ogni inserzione, lasciando uguali header, menu, spedizione e contatti. In ogni scheda prodotto puoi anche chiedere modifiche a parole.</p>
     <label class="field"><span>Quando l'AI scrive una descrizione</span><select id="tplMode"><option value="fisso">Usa il modello così com'è e scrive solo il contenuto</option><option value="adatta">Adatta il modello a ogni prodotto (sezioni, tabella, istruzioni)</option></select></label>
+    <details class="adv"><summary>Codice HTML del modello (per chi se ne intende)</summary>
     <textarea id="tpl" rows="12" aria-label="Modello HTML"></textarea>
+    </details>
     <div class="row"><button class="btn primary" id="tplEdit" type="button">Apri l'editor con anteprima</button><button class="btn" id="tplReset" type="button">Ripristina modello Top Color</button></div>
     <label class="field"><span>Link del logo nelle inserzioni (https)</span><input type="text" id="logoUrl" placeholder="Vuoto = il logo Top Color già nel tuo modello"><small class="hint">Lascialo vuoto: il modello usa già il tuo logo. Serve solo se un giorno vuoi cambiarlo.</small></label>
     <p class="hint">eBay vuole il logo come link a un'immagine online: carica il file «logo_topcolor_trasparente.png» nella Libreria media di WordPress e incolla qui il suo indirizzo. Sostituisce il logo nell'intestazione di tutte le descrizioni.</p>
     <label class="field"><span>Indicazioni per l'AI valide per tutte le descrizioni</span><input type="text" id="aiNotes" placeholder="Es. citare che facciamo tintometro su richiesta"></label>
   </div>
-  <div class="panel" id="s-mfr">
+  <div class="panel" id="s-mfr" data-it="mfr">
     <h2>Produttori (dati GPSR)</h2>
     <p class="hint">eBay chiede nome e indirizzo del produttore per ogni prodotto. Li inserisci una volta per marca e li aggiungo a tutte le inserzioni di quella marca. L'AI non li inventa.</p>
     <div id="mfrList" style="display:flex;flex-direction:column;gap:10px"></div>
     <div class="row"><input type="text" id="mfrNew" class="grow" placeholder="Nome della marca, es. Boero" aria-label="Nuova marca"><button class="btn" id="mfrAdd" type="button">Aggiungi marca</button><button class="btn" id="mfrFromP" type="button">Aggiungi le marche del catalogo</button></div>
   </div>
-  <div class="panel" id="s-ponte">
+  <div class="panel" id="s-ponte" data-it="ponte">
     <h2>Ponte eBay</h2>
     <p class="hint">Con il connettore «TopColor eBay» collegato su claude.ai, le inserzioni vanno online direttamente, senza file. Il ponte usa le policy scelte qui sopra e i dati dei produttori qui sotto.</p>
     <div class="row"><button class="btn" id="bBridge" type="button">Verifica ponte</button></div>
     <p class="msg" id="brMsg" aria-live="polite"></p>
   </div>
-  <div class="panel" id="alYes" hidden><span id="s-avvisi"></span>
+  <div class="panel" id="alYes" data-it="ponte" hidden><span id="s-avvisi"></span>
     <h2>Avvisi su Telegram</h2>
     <p class="hint">Il ponte ti scrive su Telegram quando arriva un ordine e quando un'inserzione sta finendo, anche con l'app chiusa. Va preparato una volta: crea un bot con @BotFather, prendi il tuo ID con @userinfobot, mettili nel Worker come TELEGRAM_TOKEN e TELEGRAM_CHAT_ID e aggiungi il Cron Trigger «*/15 * * * *».</p>
     <div class="row"><label class="chk"><input type="checkbox" id="alOrd" checked>Nuovi ordini</label><label class="chk"><input type="checkbox" id="alStock" checked>Scorte basse</label><label class="field" style="width:150px"><span>Avvisa sotto i pezzi</span><input type="text" id="alThr" inputmode="numeric" value="2"></label></div>
     <div class="row"><button class="btn" id="alSave" type="button">Salva</button><button class="btn" id="alTest" type="button">Manda un messaggio di prova</button></div>
     <p class="msg" id="alMsg" aria-live="polite"></p>
   </div>
-  <div class="panel" id="s-dati">
+  <div class="panel" id="s-dati" data-it="dati">
     <h2>Dati</h2>
     <label class="chk"><input type="checkbox" id="autoSync">Riallinea da solo il catalogo con eBay quando apro l'app (se sono passate più di 6 ore)</label>
     <p class="hint" id="dataInfo"></p>

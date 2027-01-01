@@ -527,7 +527,12 @@ $('#bMore').onclick=()=>openMenu($('#bMore'),[MCP&&{label:'Scarica le descrizion
 $('#tMore').onclick=()=>openMenu($('#tMore'),[{label:'Analisi',hint:'Statistiche, prezzi, concorrenza e sconti',run:()=>showView('stat')},{label:'Impostazioni',hint:'eBay, categorie, modello, ponte, dati',run:()=>showView('impo')},{label:'Primi passi',hint:'Cosa è pronto e cosa manca',run:openOnb}]);
 function openOnb(){onbForce=true;onbOpen=true;showView('oggi');renderOnb();setTimeout(()=>$('#onb').scrollIntoView({behavior:'smooth'}),60);}
 $('#openOnb').onclick=openOnb;
-document.querySelectorAll('.subnav button').forEach(b=>b.onclick=()=>{const t=$('#'+b.dataset.go);if(t){const p=t.closest('.panel')||t;if(p.hidden){dMsg2();return;}p.scrollIntoView({behavior:'smooth',block:'start'});}});
+let impoT='ebay';try{impoT=localStorage.getItem('topcolor.impoTab')||'ebay';}catch(e){}
+function impoTab(k){impoT=k;try{localStorage.setItem('topcolor.impoTab',k);}catch(e){}document.querySelectorAll('#v-impo .panel[data-it]').forEach(p=>p.classList.toggle('ithide',p.dataset.it!==k));document.querySelectorAll('.subnav button[data-it]').forEach(b=>b.setAttribute('aria-selected',b.dataset.it===k));}
+document.querySelectorAll('.subnav button[data-it]').forEach(b=>b.onclick=()=>{impoTab(b.dataset.it);window.scrollTo({top:0});});
+impoTab(impoT);
+/* se qualcosa porta a un punto delle impostazioni, apro prima la scheda giusta */
+{const siv=Element.prototype.scrollIntoView;Element.prototype.scrollIntoView=function(o){const p=this.closest&&this.closest('#v-impo .panel[data-it]');if(p&&p.classList.contains('ithide'))impoTab(p.dataset.it);return siv.call(this,o);};}
 const dMsg2=()=>{const m=$('#brMsg');m.className='msg';m.textContent='Gli avvisi compaiono quando l\'app è collegata al ponte.';$('#s-ponte').scrollIntoView({behavior:'smooth'});};
 /* barra della selezione */
 function renderSelbar(){const n=[...sel].filter(id=>D.products.some(p=>p.id===id)).length;const b=$('#selbar');b.hidden=!n;if(n){$('#selN').textContent=n+(n===1?' selezionato':' selezionati');$('#sBulk').hidden=!MCP;}}

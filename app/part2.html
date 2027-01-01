@@ -407,7 +407,7 @@ const PG={
   altro:{t:'Altri problemi',a:'Apri il primo',open:1},
   catfoglia:{t:'Categoria del negozio con sottocategorie',a:'Scegli la sottocategoria',run:ids=>bulkOn(ids),w:1},
   nocat:{t:'Senza categoria del negozio',a:'Scegli la categoria',run:ids=>bulkOn(ids),w:1},
-  gpsr:{t:'Mancano i dati del produttore (GPSR)',a:'Aggiungili',run:()=>{showView('impo');setTimeout(()=>{const x=$('#s-mfr');if(x)x.scrollIntoView({behavior:'smooth'});},60);},w:1},
+  gpsr:{t:'Mancano i dati del produttore (GPSR)',a:'Aggiungili',run:()=>{if(MCP&&!D.set.mfrChk){mfrFromEbay();return;}showView('impo');setTimeout(()=>{const x=$('#s-mfr');if(x)x.scrollIntoView({behavior:'smooth'});},60);},w:1},
 };
 function bulkOn(ids){sel.clear();ids.forEach(i=>sel.add(i));showView('prodotti');renderList();$('#sEdit').click();}
 function probsOf(p){if(p.published)return [];const s=stateOf(p);if(s==='nuovo'||s==='errore')return ['scrivere'];if(s==='lavoro')return [];const out=new Set();
@@ -1284,6 +1284,7 @@ function renderOggi(fetch){
   if(ready.length)todo.push({n:ready.length,t:ready.length===1?'Inserzione pronta da mettere online':'Inserzioni pronte da mettere online',a:MCP?'Guardale e mettile online':'Crea il file per eBay',run:pubReady,ok:1,d:'Prima di mandarle a eBay le vedi una per una come le vedrà il cliente.'});
   if(pend)todo.push({n:pend,t:pend===1?'Modifica da mandare su eBay':'Modifiche da mandare su eBay',a:'Mandale su eBay',run:()=>$('#bBulk').click(),d:'Prezzi, quantità o testi che hai cambiato qui e su eBay sono ancora vecchi.'});
   {const dg=dupGroups();if(dg.length){const n=dg.reduce((a,g)=>a+g.length-1,0);todo.push({n,t:n===1?'Prodotto doppio (la stessa inserzione eBay due volte)':'Prodotti doppi (la stessa inserzione eBay più volte)',a:'Unisci i doppioni',run:mergeDups,w:1,d:'Tengo una copia sola per inserzione, con tutte le informazioni. eBay non cambia.'});}}
+  if(MCP&&!D.set.mfrChk){const nm=D.products.filter(p=>p.ebayId&&!str(p.brand)).length;if(nm>5)todo.push({n:nm,t:'Inserzioni online senza marca e produttore nell\'app',a:'Leggili da eBay',run:mfrFromEbay,w:1,d:'Prendo marca e dati del produttore (GPSR) dalle tue inserzioni eBay.'});}
   if(MCP&&storeCats().length){const nc=D.products.filter(p=>p.ebayLegacy&&p.ebayId&&!p.storeCat&&!p.scChk).length;if(nc>5)todo.push({n:nc,t:'Inserzioni online senza la categoria del negozio nell\'app',a:'Leggile da eBay',run:bulkStoreCat,w:1,d:'Servono per l\'incasso per categoria in Analisi e per i filtri del catalogo.'});}
   Object.keys(PG).filter(k=>PG[k].w&&G[k]).forEach(k=>{const L=G[k],g=PG[k];todo.push({n:L.length,h:L.length+(L.length===1?' prodotto: ':' prodotti: ')+g.t.replace(/^./,c=>c.toLowerCase()),t:g.t,a:g.a,run:()=>g.run(L.map(p=>p.id)),list:()=>goList(k),w:1,d:'Non blocca la pubblicazione, ma è meglio sistemarlo.'});});
   const hero=el('div','hero');
@@ -2086,6 +2087,35 @@ function renderMfr(){
     const x=el('button','btn sm danger','Rimuovi marca');x.type='button';x.onclick=()=>{delete D.set.mfr[k];saveSet();renderMfr();};g.append(x);d.append(g);L.append(d);});
 }
 const blankM=()=>({name:'',addr:'',city:'',cap:'',prov:'',country:'IT',tel:'',email:'',url:''});
+/* marche e produttori (GPSR) letti dalle inserzioni eBay */
+const mFromEbay=o=>({name:str(o.nome),addr:str(o.indirizzo),city:str(o.citta),cap:str(o.cap),prov:str(o.provincia),country:str(o.paese)||'IT',tel:str(o.telefono),email:str(o.email),url:str(o.sito)});
+function mfrMerge(key,o){if(!key||!o)return 0;let k=Object.keys(D.set.mfr).find(x=>x.toLowerCase()===key.toLowerCase());if(!k){k=key;D.set.mfr[k]=blankM();}
+  const m=D.set.mfr[k],n=mFromEbay(o);let ch=0;Object.keys(n).forEach(f=>{if(n[f]&&(!m[f]||(f==='country'&&m[f]==='IT'&&!m.name)))if(m[f]!==n[f]){m[f]=n[f];ch=1;}});return ch;}
+let mfrRun=false;
+async function mfrFromEbay(){
+  if(!MCP){pMsg('Serve il connettore «TopColor eBay»: apri l\'app da claude.ai.','bad');return;}
+  if(mfrRun){toast('Sto già leggendo i produttori…','p','mf');return;}mfrRun=true;
+  const byId=new Map(D.products.filter(p=>p.ebayId).map(p=>[str(p.ebayId),p]));const seen=new Set(),withM=new Set(),sample=new Map();let nb=0,nf=0;
+  try{let pg=1,tot=1;
+    do{toast('Leggo marche e produttori da eBay: pagina '+pg+(tot>1?' di '+tot:'')+'…',null,'mf');
+      let r;try{r=await bridge('produttori_inserzioni',{pagina:pg});}catch(e){if(e&&/sconosciut|unknown|not.?found|not_in_manifest|not available/i.test(mcpErr(e)+' '+e.code)){toast('',null,'mf');pMsg('Per leggere i produttori serve il ponte 1.19: distribuiscilo su Cloudflare, poi scollega e ricollega il connettore.','bad');return;}throw e;}
+      tot=r.pagine_totali||1;
+      (r.inserzioni||[]).forEach(it=>{const p=byId.get(str(it.numero));const marca=str(it.marca)||str(it.produttore&&it.produttore.nome);
+        if(p&&!str(p.brand)&&str(it.marca)){p.brand=str(it.marca);save(p);nb++;}
+        if(!marca)return;seen.add(marca.toLowerCase());if(!sample.has(marca.toLowerCase()))sample.set(marca.toLowerCase(),{marca,numero:str(it.numero)});
+        if(it.produttore){withM.add(marca.toLowerCase());nf+=mfrMerge(marca,it.produttore);}});
+      pg++;}while(pg<=tot&&pg<=20);
+    /* riserva: una inserzione per marca, se l'elenco non riporta i dati */
+    const miss=[...sample.values()].filter(x=>!withM.has(x.marca.toLowerCase())).slice(0,60);
+    for(let i=0;i<miss.length;i++){toast('Controllo i produttori: '+(i+1)+' di '+miss.length+'…',null,'mf');
+      try{const r=await bridge('leggi_inserzione_ebay',{numero:miss[i].numero});if(r&&r.produttore){withM.add(miss[i].marca.toLowerCase());nf+=mfrMerge(miss[i].marca,r.produttore);}}catch(e){}}
+    D.set.mfrChk=Date.now();saveSet();
+    const noM=[...sample.values()].filter(x=>!withM.has(x.marca.toLowerCase())).map(x=>x.marca);
+    toast('',null,'mf');pMsg('Da eBay: '+plur(seen.size,'1 marca','<n> marche').replace('<n>',seen.size)+', '+plur(withM.size,'1 con i dati del produttore','<n> con i dati del produttore').replace('<n>',withM.size)+(nf?' ('+nf+' aggiornate qui)':'')+(nb?', marca aggiunta a '+nb+' prodotti':'')+'.'+(noM.length?' Senza dati su eBay, da completare a mano: '+noM.slice(0,12).join(', ')+(noM.length>12?'…':'')+'.':''),'ok');
+  }catch(e){toast('',null,'mf');pMsg(mcpErr(e),'bad');}
+  finally{mfrRun=false;renderMfr();renderAll();renderOggi();}
+}
+$('#mfrEbay').onclick=mfrFromEbay;
 $('#mfrAdd').onclick=()=>{const v=$('#mfrNew').value.trim();if(!v)return;if(!Object.keys(D.set.mfr).some(k=>k.toLowerCase()===v.toLowerCase()))D.set.mfr[v]=blankM();$('#mfrNew').value='';saveSet();renderMfr();};
 $('#mfrFromP').onclick=()=>{let n=0;D.products.forEach(p=>{const b=str(p.brand);if(b&&!Object.keys(D.set.mfr).some(k=>k.toLowerCase()===b.toLowerCase())){D.set.mfr[b]=blankM();n++;}});saveSet();renderMfr();};
 

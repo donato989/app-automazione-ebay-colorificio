@@ -158,6 +158,17 @@ function aspectsOf(specs, extra) {
   Object.entries(extra || {}).forEach(([k, v]) => { a[k] = [String(v).slice(0, 65)]; });
   return a;
 }
+function regOut(itemX) {
+  const r = (String(itemX || '').match(/<Regulatory>[\s\S]*?<\/Regulatory>/) || [''])[0];
+  const one = (blk) => {
+    if (!blk) return null;
+    const o = { nome: xone(blk, 'CompanyName'), indirizzo: [xone(blk, 'Street1'), xone(blk, 'Street2')].filter(Boolean).join(', '), citta: xone(blk, 'CityName'), cap: xone(blk, 'PostalCode'), provincia: xone(blk, 'StateOrProvince'), paese: xone(blk, 'Country'), email: xone(blk, 'Email'), telefono: xone(blk, 'Phone'), sito: xone(blk, 'ContactURL') };
+    return o.nome ? o : null;
+  };
+  const man = (r.match(/<Manufacturer>[\s\S]*?<\/Manufacturer>/) || [''])[0];
+  const rp = (r.match(/<ResponsiblePerson>[\s\S]*?<\/ResponsiblePerson>/) || [''])[0];
+  return { produttore: one(man), responsabile_ue: one(rp) };
+}
 function regulatoryOf(p) {
   const m = p.produttore;
   if (!m || !m.nome) return undefined;
@@ -627,6 +638,25 @@ const TOOLS = [
     },
   },
   {
+    name: 'produttori_inserzioni',
+    description: 'Per le inserzioni attive legge marca e dati del produttore (GPSR: nome, indirizzo, email…) e della persona responsabile UE, se presenti. 100 per pagina.',
+    inputSchema: S({ pagina: num('Pagina, da 1') }),
+    annotations: { readOnlyHint: true },
+    run: async (env, a) => {
+      const pg = Math.max(1, parseInt(a.pagina || 1, 10));
+      const from = new Date(Date.now() - 864e5).toISOString(), to = new Date(Date.now() + 119 * 864e5).toISOString();
+      const { x } = await trading(env, 'GetSellerList', `<EndTimeFrom>${from}</EndTimeFrom><EndTimeTo>${to}</EndTimeTo><DetailLevel>ReturnAll</DetailLevel><IncludeVariations>false</IncludeVariations><Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>${pg}</PageNumber></Pagination><OutputSelector>ItemArray.Item.ItemID</OutputSelector><OutputSelector>ItemArray.Item.ItemSpecifics</OutputSelector><OutputSelector>ItemArray.Item.Regulatory</OutputSelector><OutputSelector>ItemArray.Item.ProductListingDetails</OutputSelector><OutputSelector>ItemArray.Item.SellingStatus.ListingStatus</OutputSelector><OutputSelector>PaginationResult</OutputSelector>`);
+      const items = xall(x, 'Item').map((it) => {
+        const isx = (it.match(/<ItemSpecifics>[\s\S]*?<\/ItemSpecifics>/) || [''])[0];
+        let marca = '';
+        xall(isx, 'NameValueList').forEach((n) => { if (/^(marca|brand)$/i.test(xone(n, 'Name'))) marca = marca || xone(n, 'Value'); });
+        if (!marca) marca = xone((it.match(/<BrandMPN>[\s\S]*?<\/BrandMPN>/) || [''])[0], 'Brand');
+        return { numero: xone(it, 'ItemID'), marca, stato: xone(it, 'ListingStatus'), ...regOut(it) };
+      }).filter((i) => i.numero && (!i.stato || i.stato === 'Active'));
+      return { pagina: pg, pagine_totali: parseInt(xone(x, 'TotalNumberOfPages') || '1', 10), totale: parseInt(xone(x, 'TotalNumberOfEntries') || String(items.length), 10), inserzioni: items };
+    },
+  },
+  {
     name: 'modifica_inserzione_esistente',
     description: 'Cambia prezzo e/o quantità (disponibile) di inserzioni già online create da Seller Hub o da file, usando il numero oggetto. Per una variante indica il suo SKU oppure, se non ha SKU, «variante» con i suoi valori, es. {"Colore":"Rosso"}. Attenzione: quantità 0 su una variante mai venduta la elimina. Per quelle create con questo ponte usa invece aggiorna_prezzo_quantita.',
     inputSchema: S({ articoli: { type: 'array', items: S({ numero: str('Numero oggetto eBay'), sku: str('SKU della variante, se ce l\'ha'), variante: { type: 'object', additionalProperties: { type: 'string' }, description: 'Valori della variante senza SKU, es. {"Colore":"Rosso","Formato":"400 ml"}' }, prezzo: num(''), quantita: num('Quantità disponibile') }, ['numero']) } }, ['articoli']),
@@ -665,6 +695,7 @@ const TOOLS = [
       o.descrizione_html = xone(base, 'Description');
       o.categoria_id = xone(xone(base, 'PrimaryCategory') ? base.match(/<PrimaryCategory>[\s\S]*?<\/PrimaryCategory>/)[0] : '', 'CategoryID');
       o.foto = xall((base.match(/<PictureDetails>[\s\S]*?<\/PictureDetails>/) || [''])[0], 'PictureURL').map(xdec);
+      Object.assign(o, regOut(base));
       return o;
     },
   },

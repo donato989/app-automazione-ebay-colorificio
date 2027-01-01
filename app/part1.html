@@ -197,6 +197,9 @@ body::before{background:var(--surface)}
 button.bar-row{width:100%;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}button.bar-row:hover{background:var(--surface2)}
 .trend{display:flex;align-items:flex-end;gap:3px;height:130px;padding-top:6px;border-bottom:1px solid var(--line)}.trend i{flex:1;min-width:2px;background:var(--bar);border-radius:3px 3px 0 0}.trend i:hover{opacity:.7}
 .step span.st-up{color:#1d7a3a}.step span.st-dn{color:#c0262d}
+.wrapbtn{white-space:normal;text-align:left;height:auto;min-height:40px}
+.pcfg>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.pcfg>summary::before{content:'⚙';margin-right:2px}.pcfg[open]>summary{margin-bottom:12px}
+#volTiers .row{display:grid;grid-template-columns:130px 90px auto auto;justify-content:start;align-items:center;gap:8px}#volTiers .row input{max-width:none!important;width:100%}
 .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt2{height:10px;background:var(--surface2);border-radius:5px;overflow:hidden}
 .bt2 i{display:block;height:100%;background:var(--bar);border-radius:0 4px 4px 0}
@@ -350,7 +353,7 @@ button.step[aria-pressed="true"]{border-color:var(--chip);box-shadow:0 0 0 2px v
   .flow{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;margin-inline:-16px;padding:2px 16px 6px;scrollbar-width:none}
   .flow::-webkit-scrollbar{display:none}
   .step{flex:0 0 42%;scroll-snap-align:start;padding:14px 12px 10px}
-  .step span{display:none}.step b{font-size:26px}.step small{font-size:10px}
+  .step span{display:none}.step span.st-up,.step span.st-dn{display:block;font-size:11.5px}.step b{font-size:26px}.step small{font-size:10px}
   .actions #bAdd{display:none}
   .actions .sp{display:none}
   .actions #bPrep,.actions #bExport{flex:1;min-width:0;padding-inline:8px;white-space:normal;line-height:1.15}
@@ -789,12 +792,19 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
 .trow:last-child{border-bottom:0}
 .trow .tt{flex:1;display:flex;align-items:baseline;gap:10px;background:none;border:0;padding:4px;text-align:left;font-size:15px;border-radius:8px;min-width:0}
 .trow .tt:hover{background:var(--surface2)}
-.trow .tt b{font-family:var(--display);font-weight:800;font-size:18px;min-width:28px;text-align:right;color:var(--brand)}
+.trow .tt b{font-family:var(--display);font-weight:800;font-size:17px;min-width:34px;flex:none;text-align:right;color:var(--brand);font-variant-numeric:tabular-nums}
 .trow.warn .tt b{color:#c98500}.trow.ok .tt b{color:var(--ok)}
 .addline{display:flex;gap:6px;flex-wrap:wrap;padding-top:4px}
-.today{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;color:var(--muted)}
-.today .tk{font-weight:600}
-.tchip{display:flex;align-items:baseline;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:14px}
+.today{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:14px;color:var(--muted)}
+.today .tk{grid-column:1/-1;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin:0 0 -4px 4px}
+.tchip{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:1px solid var(--line);border-top:4px solid var(--c);background:var(--surface);border-radius:14px;padding:12px 14px;font-size:14px;text-align:left;color:var(--fg)}
+.tchip b{font-family:var(--display);font-size:28px;line-height:1.05}
+@media(max-width:600px){.today{gap:6px}.tchip{padding:10px;font-size:12.5px}.tchip b{font-size:23px}}
+.setup{border:1px dashed var(--line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;background:var(--surface)}
+.su-h{display:flex;flex-direction:column;gap:2px}.su-h b{font-size:16px}
+.su-l{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14.5px}
+.su-l li{display:flex;gap:10px;align-items:baseline}.su-l li b{min-width:34px;text-align:right;color:#c98500;font-variant-numeric:tabular-nums}
+.su-l li.now{font-weight:700}.su-l li.now b::after{content:' ⏳'}
 .tchip b{font-weight:800;color:var(--c)}.tchip.zero b{color:var(--ok)}.tchip:hover{background:var(--surface2)}
 .fchip.pk{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}
 @media(max-width:760px){.hero{padding:20px 18px 18px}.hero h2{font-size:23px}.btn.big{width:100%}}
@@ -909,20 +919,6 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
 <div class="sub" id="v-prezzi">
   <div class="two">
     <div class="panel">
-      <h2>Come calcolo il prezzo</h2>
-      <p class="hint">Stessa formula del tuo calcolatore in Jarvis. Prezzo = (netto voluto + spedizione + quota fissa con IVA) ÷ (1 − (1 + IVA) × (commissione + sponsorizzata)). Il netto voluto è il costo più il ricarico obiettivo.</p>
-      <div class="grid">
-        <label class="field"><span>Categoria commissione predefinita</span><select id="sCat"></select></label>
-        <label class="field"><span>Quota fissa per ordine €</span><input type="text" id="sFixed" inputmode="decimal"></label>
-        <label class="field"><span>Sponsorizzata %</span><input type="text" id="sAds" inputmode="decimal"></label>
-        <label class="field"><span>IVA su commissioni %</span><input type="text" id="sIva" inputmode="decimal"></label>
-        <label class="field"><span>Ricarico obiettivo sul costo %</span><input type="text" id="sRic" inputmode="decimal"></label>
-        <label class="field"><span>Spedizione predefinita a tuo carico €</span><input type="text" id="sShip" inputmode="decimal"></label>
-      </div>
-      <label class="chk"><input type="checkbox" id="s90">Arrotonda i prezzi a ,90</label>
-      <label class="chk"><input type="checkbox" id="sAuto">Quando preparo con l'AI, metti il prezzo suggerito ai prodotti che non ce l'hanno</label>
-    </div>
-    <div class="panel">
       <h2>Calcolatore rapido</h2>
       <div class="grid">
         <label class="field"><span>Costo d'acquisto €</span><input type="text" id="kCost" inputmode="decimal" value="8,50"></label>
@@ -933,16 +929,29 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
       <div><div class="big" id="kPrice">—</div><p class="hint" id="kSub"></p></div>
       <div id="kBd"></div>
     </div>
-  </div>
-  <div class="panel">
+    <div class="panel">
     <h2>Ritocca i prezzi in blocco</h2>
+    <p class="hint">Il prezzo suggerito viene dal costo e dal ricarico obiettivo (vedi «Impostazioni del calcolo» in fondo).</p>
+    <div class="row"><button class="btn wrapbtn" id="bSugLow" type="button">Metti il prezzo suggerito ai prodotti sotto obiettivo</button></div>
+    <p class="hint" style="margin-top:6px">Oppure alza o abbassa i prezzi dei prodotti selezionati nel Catalogo:</p>
     <div class="row">
-      <button class="btn" id="bSugLow" type="button">Metti il prezzo suggerito ai prodotti sotto obiettivo</button>
       <label class="field" style="width:140px"><span>Variazione %</span><input type="text" id="bVar" inputmode="decimal" placeholder="es. 5 o -3"></label>
       <button class="btn" id="bVarGo" type="button" style="align-self:flex-end">Applica ai selezionati</button>
       <label class="chk" id="bVarOnlineL" hidden style="align-self:flex-end;min-height:40px"><input type="checkbox" id="bVarOnline">e aggiorna subito su eBay</label>
     </div>
     <p class="msg" id="prMsg" aria-live="polite"></p>
+  </div>
+  </div>
+  <div class="panel">
+    <h2>Confronto con la concorrenza</h2>
+    <p class="msg" id="cmpNo">Serve il ponte eBay collegato: apri l'app da claude.ai.</p>
+    <div id="cmpBox" hidden style="display:flex;flex-direction:column;gap:10px">
+      <p class="hint">Cerco su eBay.it gli stessi prodotti (per EAN, altrimenti per nome) venduti da altri, nuovi e a prezzo fisso, spedizione inclusa. Senza selezione controllo tutti quelli online.</p>
+      <div class="row"><button class="btn primary" id="cmpGo" type="button">Controlla i prezzi</button><button class="btn" id="cmpStop" type="button" hidden>Ferma</button>
+        <select id="cmpFl" aria-label="Filtro confronto" style="width:auto"><option value="">Tutti i confronti</option><option value="caro">Più cari della media</option><option value="regalato">Margine regalato</option><option value="linea">In linea</option></select></div>
+      <p class="msg" id="cmpMsg" aria-live="polite"></p>
+      <div id="cmpList"></div>
+    </div>
   </div>
   <div class="panel">
     <h2>Sconti per quantità</h2>
@@ -958,17 +967,20 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
       <div id="volList" style="display:flex;flex-direction:column;gap:6px"></div>
     </div>
   </div>
-  <div class="panel">
-    <h2>Confronto con la concorrenza</h2>
-    <p class="msg" id="cmpNo">Serve il ponte eBay collegato: apri l'app da claude.ai.</p>
-    <div id="cmpBox" hidden style="display:flex;flex-direction:column;gap:10px">
-      <p class="hint">Cerco su eBay.it gli stessi prodotti (per EAN, altrimenti per nome) venduti da altri, nuovi e a prezzo fisso, spedizione inclusa. Senza selezione controllo tutti quelli online.</p>
-      <div class="row"><button class="btn primary" id="cmpGo" type="button">Controlla i prezzi</button><button class="btn" id="cmpStop" type="button" hidden>Ferma</button>
-        <select id="cmpFl" aria-label="Filtro confronto" style="width:auto"><option value="">Tutti i confronti</option><option value="caro">Più cari della media</option><option value="regalato">Margine regalato</option><option value="linea">In linea</option></select></div>
-      <p class="msg" id="cmpMsg" aria-live="polite"></p>
-      <div id="cmpList"></div>
-    </div>
-  </div>
+  <details class="panel adv pcfg" id="prCfg">
+      <summary><b>Impostazioni del calcolo</b> <span class="hint">commissioni, IVA, ricarico, spedizione: si impostano una volta</span></summary>
+      <p class="hint">Stessa formula del tuo calcolatore in Jarvis. Prezzo = (netto voluto + spedizione + quota fissa con IVA) ÷ (1 − (1 + IVA) × (commissione + sponsorizzata)). Il netto voluto è il costo più il ricarico obiettivo.</p>
+      <div class="grid">
+        <label class="field"><span>Categoria commissione predefinita</span><select id="sCat"></select></label>
+        <label class="field"><span>Quota fissa per ordine €</span><input type="text" id="sFixed" inputmode="decimal"></label>
+        <label class="field"><span>Sponsorizzata %</span><input type="text" id="sAds" inputmode="decimal"></label>
+        <label class="field"><span>IVA su commissioni %</span><input type="text" id="sIva" inputmode="decimal"></label>
+        <label class="field"><span>Ricarico obiettivo sul costo %</span><input type="text" id="sRic" inputmode="decimal"></label>
+        <label class="field"><span>Spedizione predefinita a tuo carico €</span><input type="text" id="sShip" inputmode="decimal"></label>
+      </div>
+      <label class="chk"><input type="checkbox" id="s90">Arrotonda i prezzi a ,90</label>
+      <label class="chk"><input type="checkbox" id="sAuto">Quando preparo con l'AI, metti il prezzo suggerito ai prodotti che non ce l'hanno</label>
+    </details>
 </div>
 </section>
 

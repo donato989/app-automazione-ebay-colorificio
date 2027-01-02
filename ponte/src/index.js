@@ -28,7 +28,20 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
 ].join(' ');
-const VERSION = '1.20.0';
+const VERSION = '1.21.0';
+
+/* GetMyMessages restituisce 25 intestazioni per pagina se non si chiede altro: leggo tutte le pagine (200 per pagina) */
+async function msgHeads(env, folder, start, end, maxPages = 10) {
+  const out = [];
+  for (let pg = 1; pg <= maxPages; pg++) {
+    const { x } = await trading(env, 'GetMyMessages', `<DetailLevel>ReturnHeaders</DetailLevel><FolderID>${folder}</FolderID><StartTime>${start.toISOString()}</StartTime><EndTime>${end.toISOString()}</EndTime><Pagination><EntriesPerPage>200</EntriesPerPage><PageNumber>${pg}</PageNumber></Pagination>`);
+    const got = xall((x.match(/<Messages>[\s\S]*<\/Messages>/) || [''])[0], 'Message');
+    out.push(...got);
+    const tp = parseInt(xone(x, 'TotalNumberOfPages') || '0', 10);
+    if (got.length < 200 || (tp && pg >= tp)) break;
+  }
+  return out;
+}
 
 /* ---------------- utilità ---------------- */
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -814,8 +827,7 @@ const TOOLS = [
       const errs = [];
       const heads = async (folder) => {
         try {
-          const { x } = await trading(env, 'GetMyMessages', `<DetailLevel>ReturnHeaders</DetailLevel><FolderID>${folder}</FolderID><StartTime>${start.toISOString()}</StartTime><EndTime>${end.toISOString()}</EndTime>`);
-          return xall((x.match(/<Messages>[\s\S]*<\/Messages>/) || [''])[0], 'Message').map((m) => ({
+          return (await msgHeads(env, folder, start, end)).map((m) => ({
             da: xone(m, 'Sender'), a: xone(m, 'SendToName') || xone(m, 'RecipientUserID'), oggetto: xone(m, 'Subject'),
             data: xone(m, 'ReceiveDate'), numero: xone(m, 'ItemID'), letto: xone(m, 'Read') === 'true', cartella: folder,
           }));
@@ -844,8 +856,7 @@ const TOOLS = [
       const errs = [];
       const heads = async (folder) => {
         try {
-          const { x } = await trading(env, 'GetMyMessages', `<DetailLevel>ReturnHeaders</DetailLevel><FolderID>${folder}</FolderID><StartTime>${start.toISOString()}</StartTime><EndTime>${end.toISOString()}</EndTime>`);
-          return xall((x.match(/<Messages>[\s\S]*<\/Messages>/) || [''])[0], 'Message').map((m) => ({
+          return (await msgHeads(env, folder, start, end)).map((m) => ({
             id: xone(m, 'MessageID'), da: xone(m, 'Sender'), a: xone(m, 'SendToName') || xone(m, 'RecipientUserID'), oggetto: xone(m, 'Subject'),
             data: xone(m, 'ReceiveDate'), numero: xone(m, 'ItemID'), cartella: folder,
           }));
@@ -854,7 +865,7 @@ const TOOLS = [
       const [inbox, sent] = await Promise.all([heads(0), heads(1)]);
       const mine = inbox.filter((m) => m.da.toLowerCase() === who).map((m) => ({ ...m, chi: 'cliente' }))
         .concat(sent.filter((m) => m.a.toLowerCase() === who || (!m.a && m.oggetto.toLowerCase().includes(who))).map((m) => ({ ...m, chi: 'noi' })))
-        .sort((p, q) => new Date(p.data) - new Date(q.data)).slice(-40);
+        .sort((p, q) => new Date(p.data) - new Date(q.data)).slice(-100);
       const body = new Map(), ext = new Map();
       for (let i = 0; i < mine.length; i += 10) {
         const ids = mine.slice(i, i + 10).map((m) => `<MessageID>${xesc(m.id)}</MessageID>`).join('');

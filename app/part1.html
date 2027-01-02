@@ -785,7 +785,9 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
 #tiles{display:flex;flex-direction:column;gap:18px;max-width:760px}
 .hero{background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--brand);border-radius:20px;padding:26px 26px 22px;display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 24px -14px rgba(0,0,0,.25)}
 .hero.ok{border-left-color:var(--ok)}
-.perr.pfix li span{color:var(--ok)}.hero.pub{border-left-color:#1f5fa8}
+.perr.pfix li span{color:var(--ok)}
+@media (max-width:700px){.obar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin-right:-16px;padding-right:16px}.obar .sp{display:none}.obar .btn{flex:0 0 auto}.obar #oSelN:empty{display:none}}
+.o-grp{margin-top:4px;align-self:flex-start;border:1px solid #c98500;background:rgba(201,133,0,.08);color:#8a5a00;border-radius:999px;padding:2px 8px;font-size:12px;font-weight:600;cursor:pointer}.hero.pub{border-left-color:#1f5fa8}
 .hero .hk{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .hero h2{font-family:var(--display);font-stretch:108%;font-size:28px;line-height:1.15;margin:0}
 .hero p{margin:0;color:var(--muted);font-size:15px}
@@ -899,7 +901,7 @@ a.btn{text-decoration:none;color:var(--fg);display:inline-flex;align-items:cente
   <div id="ordYes" hidden style="display:flex;flex-direction:column;gap:12px">
     <div class="bar"><button class="btn primary" id="bOrd" type="button">Aggiorna</button><select id="oDays" aria-label="Periodo" style="width:auto"><option value="30">Ultimi 30 giorni</option><option value="90">Ultimi 90 giorni</option></select><input type="text" class="grow" id="oq" placeholder="Cerca cliente, numero ordine, prodotto o SKU" aria-label="Cerca ordini" autocomplete="off"></div>
     <div class="fchips" id="oChips"></div>
-    <div class="bar"><span class="hint" id="oSelN"></span><span class="sp" style="flex:1"></span><button class="btn sm" id="oPick" type="button">Lista di preparazione</button><button class="btn sm" id="oGls" type="button">Indirizzi per GLS</button><button class="btn sm" id="oBulk" type="button">Tracking in blocco</button></div>
+    <div class="bar obar"><span class="hint" id="oSelN"></span><span class="sp" style="flex:1"></span><button class="btn sm" id="oPick" type="button">Lista di preparazione</button><button class="btn sm" id="oGls" type="button">Indirizzi per GLS</button><button class="btn sm" id="oBulk" type="button">Tracking in blocco</button></div>
   </div>
   <p class="msg" id="oMsg" aria-live="polite"></p>
   <div class="olist" id="ol"></div>

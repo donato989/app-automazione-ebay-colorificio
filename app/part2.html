@@ -1313,6 +1313,7 @@ function renderOggi(fetch){
   if(PUB.busy||PUB.done){hero.classList.add('pub');const pc=Math.round((PUB.busy?PUB.i:PUB.n)/PUB.n*100);
     hero.append(el('span','hk',PUB.busy?'Sto mettendo online…':'Fatto'),el('h2','',PUB.busy?(PUB.i+1)+' di '+PUB.n+' · '+PUB.cur:plur(PUB.ok,'1 inserzione online','Inserzioni online: '+PUB.ok)+(PUB.n>PUB.ok?' su '+PUB.n:'')));
     const w=el('div','pbar');const i=el('i');i.style.width=pc+'%';w.append(i);hero.append(w);
+    if(PUB.fixes&&PUB.fixes.length){hero.append(el('span','hk','Sistemato da solo prima dell\'invio'));const ul=el('ul','perr pfix');PUB.fixes.slice(0,6).forEach(e=>{const li=el('li');const x=el('button','linkbtn',e.t);x.type='button';x.onclick=()=>openEd(e.id);li.append(x,el('span','',' — '+e.m));ul.append(li);});hero.append(ul);}
     if(PUB.errs.length){const ul=el('ul','perr');PUB.errs.slice(0,6).forEach(e=>{const li=el('li');const x=el('button','linkbtn',e.t);x.type='button';x.onclick=()=>openEd(e.id);li.append(x,el('span','',' — '+e.m));ul.append(li);});hero.append(ul);}
     if(PUB.done){const r=el('div','hrow');r.append(btn('Ok, continua',()=>{PUB.n=0;PUB.done=false;renderOggi();},'primary'));hero.append(r);}}
   else if(running){hero.append(el('span','hk','Al lavoro'),el('h2','','L\'AI sta scrivendo le inserzioni…'),el('p','','Puoi continuare a usare l\'app: ti avviso quando ha finito.'));const r=el('div','hrow');r.append(btn('Ferma',()=>$('#bStop').click(),''));hero.append(r);}
@@ -1337,10 +1338,40 @@ function renderOggi(fetch){
 
 /* ---------- percorso Pubblica ---------- */
 const PUB={n:0,i:0,ok:0,cur:'',errs:[],busy:false,done:false};
+/* traduce gli errori di eBay in cose da fare */
+function ebayMsg(m){m=str(m);const T=[
+  [/item specific|aspect|specifica/i,'Manca una specifica obbligatoria per questa categoria: aprila nella scheda (Specifiche) e scrivila.'],
+  [/leaf|categor[a-z]* (is )?(not valid|invalid|non valid)|invalid categor/i,'La categoria eBay non va bene (deve essere l\'ultimo livello): nella scheda usa «Trova la categoria eBay giusta».'],
+  [/title.*(80|too long|length)/i,'Titolo troppo lungo: massimo 80 caratteri.'],
+  [/description.*(4000|too long|length|exceed)/i,'Descrizione troppo lunga per eBay: accorciala (togli parti ripetute).'],
+  [/\b(EAN|GTIN|UPC|ISBN)\b/i,'EAN non valido: correggilo, oppure lascialo vuoto (l\'app mette «Non applicabile»).'],
+  [/picture|image|photo|immagin/i,'eBay non riesce a scaricare la foto: controlla che il link si apra nel browser.'],
+  [/fulfillment|payment polic|return polic|policy/i,'Manca o non va bene una policy (spedizione, pagamento o reso): controlla Impostazioni › eBay.'],
+  [/duplicate|identical|già presente|already listed/i,'eBay la considera un doppione di un\'inserzione già online: cambia titolo o unisci le due.'],
+  [/manufacturer|regulatory|responsible person|gpsr|produttore/i,'Dati del produttore (GPSR) incompleti: completali in Impostazioni › Produttori.'],
+  [/price|prezzo/i,'Prezzo non accettato da eBay: controlla il prezzo (e quello delle varianti).'],
+  [/quantit/i,'Quantità non accettata: controlla la quantità disponibile.'],
+  [/location|sede/i,'Manca la sede di spedizione: Impostazioni › eBay.']];
+  const hit=T.find(([re])=>re.test(m));return hit?hit[1]+' (eBay: '+m.replace(/\s+/g,' ').slice(0,110)+(m.length>110?'…':'')+')':m;}
+/* controllo prima dell'invio: categoria e specifiche obbligatorie */
+const MPNLIKE=/^(mpn|numero di parte|codice produttore|ean|gtin|upc)$/i;
+async function preflight(p){const fixes=[];
+  if(!str(p.ebayCat)){try{const r=await bridge('cerca_categoria',{parole:str(p.title||p.name).slice(0,100)});const l=Array.isArray(r)?r:(r&&r.risultati)||[];if(l[0]&&l[0].id){p.ebayCat=String(l[0].id);fixes.push('categoria eBay «'+str(l[0].percorso||l[0].nome)+'»');}}catch(e){}}
+  const cat=str(p.ebayCat||D.set.ebay.cat);if(!cat)return fixes;
+  if(!aspCache[cat]){try{aspCache[cat]=await bridge('specifiche_categoria',{categoria_id:cat});}catch(e){aspCache[cat]=[];}}
+  const has=k=>Object.keys(p.specs||{}).some(x=>x.toLowerCase()===k.toLowerCase()&&str(p.specs[x]))||(/^marca$/i.test(k)&&str(p.brand))||(/^(ean|gtin)$/i.test(k)&&str(p.ean))||(hasV(p)&&dimsOf(p).some(d=>d.toLowerCase()===k.toLowerCase()));
+  let miss=(aspCache[cat]||[]).filter(a=>a.obbligatoria&&!has(a.nome));
+  if(miss.length&&AI){try{const j=await AI.json('Prodotto di un colorificio in vendita su eBay.it. eBay chiede queste specifiche OBBLIGATORIE che mancano. Compilale SOLO con valori che si ricavano con certezza da titolo, descrizione e dati; se c\'è un elenco di esempi usa uno di quei valori. Se non sei sicuro lascia la specifica fuori. Mai inventare.\nPRODOTTO: '+JSON.stringify({titolo:p.title,marca:p.brand,tipo:p.type,formato:p.size,colore:p.color,specifiche:p.specs||{},descrizione:stripTags(htmlOf(p)).replace(/\s+/g,' ').slice(0,2000)})+'\nMANCANTI: '+JSON.stringify(miss.map(a=>({nome:a.nome,esempi:(a.valori_esempio||[]).slice(0,10)})))+'\nRispondi SOLO con JSON: {"Nome":"valore"}');
+    const add=[];Object.entries(j||{}).forEach(([k,v])=>{if(str(v)&&str(v).length<=65&&miss.some(a=>a.nome===k)){p.specs=p.specs||{};p.specs[k]=str(v);add.push(k+': '+str(v));}});if(add.length)fixes.push('specifiche obbligatorie aggiunte dall\'AI ('+add.join(', ')+')');}catch(e){}}
+  miss=miss.filter(a=>!has(a.nome));
+  miss.filter(a=>MPNLIKE.test(a.nome)).forEach(a=>{p.specs=p.specs||{};p.specs[a.nome]='Non applicabile';});miss=miss.filter(a=>!has(a.nome));
+  if(fixes.length)save(p);
+  if(miss.length)throw {message:'Non l\'ho mandata: eBay chiede '+(miss.length===1?'una specifica obbligatoria che manca':'delle specifiche obbligatorie che mancano')+' ('+miss.map(a=>a.nome).join(', ')+'). Apri il prodotto, '+(miss.length===1?'scrivila':'scrivile')+' nella sezione Specifiche e riprova.',pf:1};
+  return fixes;}
 async function publishSet(ids){const list=D.products.filter(p=>ids.has(p.id));if(!list.length){pMsg('Nessuna inserzione scelta.','bad');return;}
-  Object.assign(PUB,{n:list.length,i:0,ok:0,cur:'',errs:[],busy:true,done:false});showView('oggi');
+  Object.assign(PUB,{n:list.length,i:0,ok:0,cur:'',errs:[],fixes:[],busy:true,done:false});showView('oggi');
   for(let i=0;i<list.length;i++){const p=list[i];PUB.i=i;PUB.cur=(p.title||p.name).slice(0,50);renderOggi();
-    try{await publishOne(p);PUB.ok++;}catch(e){PUB.errs.push({id:p.id,t:(p.title||p.name).slice(0,40),m:mcpErr(e)});if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','capability_disabled'].includes(e.code))break;}}
+    try{if(!p.ebayId){const fx=await preflight(p);if(fx.length)PUB.fixes.push({id:p.id,t:(p.title||p.name).slice(0,40),m:fx.join(' · ')});}await publishOne(p);PUB.ok++;}catch(e){PUB.errs.push({id:p.id,t:(p.title||p.name).slice(0,40),m:e&&e.pf?e.message:ebayMsg(mcpErr(e))});if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','capability_disabled'].includes(e.code))break;}}
   PUB.busy=false;PUB.done=true;renderAll();renderOggi();
   pMsg(plur(PUB.ok,'Online 1 inserzione','Online '+PUB.ok+' inserzioni')+' su '+PUB.n+'.'+(PUB.errs.length?' Problemi: '+PUB.errs.slice(0,2).map(e=>e.t+': '+e.m).join(' · '):''),PUB.errs.length?'bad':'ok');}
 function renderSteps(){

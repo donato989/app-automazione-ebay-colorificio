@@ -214,6 +214,7 @@ button.bar-row{width:100%;border:0;background:none;font:inherit;color:inherit;te
 .pvm{z-index:45}
 .pvbox{width:min(1040px,100%)!important;max-height:94vh;gap:16px!important}
 .pv-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+@media (max-width:700px){.pv-head{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}.pv-head h2{grid-column:1;grid-row:1;margin:0}.pv-head .hint{grid-column:1/-1;grid-row:2}.pv-head .grow{display:none}.pv-head .btn{grid-column:2;grid-row:1}}
 .pv-qc{background:var(--surface2);border-radius:10px;padding:10px 12px}
 .pv-top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:22px}
 @media(max-width:760px){.pv-top{grid-template-columns:minmax(0,1fr)}.pv-main{aspect-ratio:16/9}}

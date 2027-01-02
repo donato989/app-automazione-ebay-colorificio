@@ -75,6 +75,8 @@ function saveSet(){D.setUpd=Date.now();setDirty=true;save();}
 const SHOP='shop/main';
 const CL={db:null,base:SHOP,priv:'',ok:false,ro:false};
 const clean=p=>{const o=JSON.parse(JSON.stringify(p));delete o._s;delete o.state;return o;};
+/* impronta dell'ultima versione salvata nel cloud: se il prodotto non è cambiato non lo rimando */
+const SAVED=new Map();const sig=o=>{const j=JSON.stringify(Object.assign({},o,{upd:0}));let h=0;for(let i=0;i<j.length;i++)h=(h*31+j.charCodeAt(i))|0;return j.length+':'+h;};
 /* copia sul dispositivo: se il catalogo è troppo grande tolgo prima le cose che si possono riscaricare */
 let lsT=0,lsLv=0,lsWarn=false,lsDue=false;
 const LS_CUT=[null,(k,v,o)=>k==='onlineHtml'||k==='thumb'||k==='thumbSrc',(k,v,o)=>k==='onlineHtml'||k==='thumb'||k==='thumbSrc'||(k==='htmlFull'&&o&&o._s&&!dirty.has(o.id)),
@@ -91,13 +93,13 @@ async function flush(){
   if(!CL.ok||CL.ro||flushing)return;
   flushing=true;const total=dirty.size;let done=0;
   try{
-    for(const id of [...dirty]){
-      const p=D.products.find(x=>x.id===id);
-      const ref=CL.db.doc(SHOP+'/products/'+id);
-      if(p){await ref.set(clean(p));p._s=1;}else await ref.delete().catch(()=>{});
+    const byId=new Map(D.products.map(x=>[x.id,x]));const ids=[...dirty];let k=0;
+    const one=async id=>{const p=byId.get(id);const ref=CL.db.doc(SHOP+'/products/'+id);
+      if(p){const o=clean(p);const h=sig(o);if(SAVED.get(id)!==h){await ref.set(o);SAVED.set(id,h);}p._s=1;}else{await ref.delete().catch(()=>{});SAVED.delete(id);}
       dirty.delete(id);done++;
-      if(total>20&&(done%10===0||done===total))toast(done<total?'Salvo il catalogo nel cloud: '+done+' di '+total+'…':'',null,'cl');
-    }
+      if(total>20&&(done%25===0||done===total))toast(done<total?'Salvo il catalogo nel cloud: '+done+' di '+total+'…':'',null,'cl');};
+    let wErr=null;const worker=async()=>{while(!wErr&&k<ids.length){const id=ids[k++];try{await one(id);}catch(e){wErr=wErr||e;}}};
+    await Promise.all(Array.from({length:Math.min(8,ids.length)},worker));if(wErr)throw wErr;
     if(setDirty){setDirty=false;await CL.db.doc(SHOP+'/meta/settings').set({set:JSON.parse(JSON.stringify(D.set)),setUpd:D.setUpd});}
     persistLocal();conn('cCloud',true,'Catalogo condiviso salvato');toast('',null,'cl');
   }catch(e){
@@ -130,7 +132,7 @@ async function cloudStart(){
     let moved=0;if(psnap)psnap.docs.forEach(d=>{const v=d.data();if(v&&v.id&&!remote.has(v.id)){remote.set(v.id,fixP(v));dirty.add(v.id);moved++;}});
     const local=new Map(D.products.map(p=>[p.id,p]));
     const merged=[];
-    remote.forEach((rp,pid)=>{const lp=local.get(pid);if(lp&&lp.upd>rp.upd){merged.push(lp);dirty.add(pid);}else if(!D.del.includes(pid)){rp._s=1;merged.push(rp);}});
+    remote.forEach((rp,pid)=>{SAVED.set(pid,sig(clean(rp)));const lp=local.get(pid);if(lp&&lp.upd>rp.upd){merged.push(lp);dirty.add(pid);}else if(!D.del.includes(pid)){rp._s=1;merged.push(rp);}});
     local.forEach((lp,pid)=>{if(remote.has(pid))return;if(lp._s)return;/* già sincronizzato e poi eliminato da un altro */merged.push(lp);dirty.add(pid);});
     D.del.forEach(pid=>dirty.add(pid));D.del=[];
     const order=new Map(D.products.map((p,i)=>[p.id,i]));
@@ -145,12 +147,13 @@ async function cloudStart(){
     if(moved)pMsg(plur(moved,'Ho spostato 1 prodotto','Ho spostato '+moved+' prodotti')+' nel catalogo condiviso.','ok');
     setTimeout(()=>autoBackup(false),4000);
     // aggiornamenti in tempo reale dagli altri
+    let IDX=new Map();
     db.collection(SHOP+'/products').onSnapshot(sn=>{
-      let ch=false;
+      let ch=false;IDX=new Map(D.products.map(p=>[p.id,p]));
       sn.docChanges().forEach(c=>{const pid=c.doc.id,v=c.doc.data();
         if(c.type==='removed'){if(dirty.has(pid))return;const i=D.products.findIndex(p=>p.id===pid);if(i>-1){D.products.splice(i,1);sel.delete(pid);ch=true;}return;}
-        if(!v||!v.id)return;const lp=D.products.find(p=>p.id===v.id);
-        if(!lp){D.products.push(Object.assign(fixP(v),{_s:1}));ch=true;}
+        if(!v||!v.id)return;const lp=IDX.get(v.id);
+        if(!lp){const np=Object.assign(fixP(v),{_s:1});D.products.push(np);IDX.set(np.id,np);SAVED.set(np.id,sig(clean(np)));ch=true;}
         else if((v.upd||0)>(lp.upd||0)&&!dirty.has(lp.id)&&lp.state!=='lavoro'){Object.keys(lp).forEach(k=>{if(!(k in v))delete lp[k];});Object.assign(lp,fixP(v),{_s:1});ch=true;
           if(edP===lp&&$('#ed').classList.contains('open')&&!$('#ed').contains(document.activeElement)){const k=$('#edB').scrollTop;buildEd();$('#edB').scrollTop=k;}}
       });
@@ -1329,7 +1332,7 @@ function renderOggi(fetch){
   const pubReady=()=>{if(!MCP){$('#bExport').click();return;}const ch=new Set(ready.map(p=>p.id));listingPreview(ready[0],null,{list:ready,chosen:ch,onPublish:()=>publishSet(ch)});};
   const todo=[];
   Object.keys(PG).filter(k=>!PG[k].w&&G[k]).forEach(k=>{const L=G[k],g=PG[k];todo.push({n:L.length,h:L.length+(L.length===1?' prodotto ':' prodotti ')+g.t.replace(/^./,c=>c.toLowerCase()),t:g.t,a:g.a==='Apri il primo'?(L.length>1?'Sistemali uno alla volta':'Sistemalo'):g.a,run:()=>{if(g.open)openEd(L[0].id);else g.run(L.map(p=>p.id));},list:()=>goList(k),d:k==='scrivere'?'L\'AI scrive titolo, descrizione e prezzo: tu poi controlli.':'Finché non li sistemi non possono andare online.'});});
-  if(ready.length)todo.push({n:ready.length,t:ready.length===1?'Inserzione pronta da mettere online':'Inserzioni pronte da mettere online',a:MCP?'Guardale e mettile online':'Crea il file per eBay',run:pubReady,ok:1,d:'Prima di mandarle a eBay le vedi una per una come le vedrà il cliente.'});
+  if(ready.length)todo.unshift({n:ready.length,t:ready.length===1?'Inserzione pronta da mettere online':'Inserzioni pronte da mettere online',a:MCP?'Guardale e mettile online':'Crea il file per eBay',run:pubReady,ok:1,d:'Prima di mandarle a eBay le vedi una per una come le vedrà il cliente.'});
   if(pend)todo.push({n:pend,t:pend===1?'Modifica da mandare su eBay':'Modifiche da mandare su eBay',a:'Mandale su eBay',run:()=>$('#bBulk').click(),d:'Prezzi, quantità o testi che hai cambiato qui e su eBay sono ancora vecchi.'});
   {const dg=dupGroups();if(dg.length){const n=dg.reduce((a,g)=>a+g.length-1,0);todo.push({n,t:n===1?'Prodotto doppio (la stessa inserzione eBay due volte)':'Prodotti doppi (la stessa inserzione eBay più volte)',a:'Unisci i doppioni',run:mergeDups,w:1,once:1,d:'Tengo una copia sola per inserzione, con tutte le informazioni. eBay non cambia.'});}}
   if(MCP&&!D.set.mfrChk){const nm=D.products.filter(p=>p.ebayId&&!str(p.brand)&&!p.mfChk).length;if(nm>5)todo.push({n:nm,t:'Inserzioni online senza marca e produttore nell\'app',a:'Leggili da eBay',run:mfrFromEbay,w:1,once:1,d:'Prendo marca e dati del produttore (GPSR) dalle tue inserzioni eBay.'});}
@@ -1344,7 +1347,7 @@ function renderOggi(fetch){
     if(PUB.fixes&&PUB.fixes.length){hero.append(el('span','hk','Sistemato da solo prima dell\'invio'));const ul=el('ul','perr pfix');PUB.fixes.slice(0,6).forEach(e=>{const li=el('li');const x=el('button','linkbtn',e.t);x.type='button';x.onclick=()=>openEd(e.id);li.append(x,el('span','',' — '+e.m));ul.append(li);});hero.append(ul);}
     if(PUB.errs.length){const ul=el('ul','perr');PUB.errs.slice(0,6).forEach(e=>{const li=el('li');const x=el('button','linkbtn',e.t);x.type='button';x.onclick=()=>openEd(e.id);li.append(x,el('span','',' — '+e.m));ul.append(li);});hero.append(ul);}
     if(PUB.done){const r=el('div','hrow');r.append(btn('Ok, continua',()=>{PUB.n=0;PUB.done=false;renderOggi();},'primary'));hero.append(r);}}
-  else if(running){hero.append(el('span','hk','Al lavoro'),el('h2','','L\'AI sta scrivendo le inserzioni…'),el('p','','Puoi continuare a usare l\'app: ti avviso quando ha finito.'));const r=el('div','hrow');r.append(btn('Ferma',()=>$('#bStop').click(),''));hero.append(r);}
+  else if(running){hero.append(el('span','hk','Al lavoro'),el('h2','','L\'AI sta scrivendo: '+PREP.i+' di '+PREP.n),el('p','',(PREP.cur?'Ora: «'+PREP.cur+'». ':'')+'Puoi continuare a usare l\'app: ti avviso quando ha finito.'));const r=el('div','hrow');r.append(btn('Ferma',()=>$('#bStop').click(),''));hero.append(r);}
   else if(!D.products.length){hero.append(el('span','hk','Per iniziare'),el('h2','','Carica il tuo file Excel'),el('p','','Cartella colori, gestionale, file eBay o WooCommerce: lo riconosco da solo.'));const r=el('div','hrow');r.append(btn('Scegli il file',()=>$('#fImp').click(),'primary big'),btn('Altri modi',e=>openMenu(e.currentTarget,addItems(),'Aggiungi prodotti'),''));hero.append(r);}
   else if(todo.length){const x=todo[0];hero.classList.toggle('ok',!!x.ok);hero.append(el('span','hk','Prossima cosa da fare'),el('h2','',x.h||(x.n+' '+x.t.replace(/^./,c=>c.toLowerCase()))),el('p','',x.d));const r=el('div','hrow');r.append(btn(x.a,x.run,'primary big'));if(x.list){const v=el('button','linkbtn','Vedi quali');v.type='button';v.onclick=x.list;r.append(v);}hero.append(r);}
   else{hero.classList.add('ok');if(MCP&&AI&&impPick().length){hero.append(el('span','hk','Tutto in ordine · ora puoi vendere di più'),el('h2','','Migliora le inserzioni che vendono meno'),el('p','','L\'AI sceglie 10 inserzioni e propone titoli più cercati e le specifiche che mancano. Tu approvi.'));const r=el('div','hrow');r.append(btn('✨ Migliora con l\'AI',improveWizard,'primary big'),btn('Carica un file Excel',()=>$('#fImp').click(),''));hero.append(r);}
@@ -1393,6 +1396,7 @@ async function preflight(p){const fixes=[];
     const add=[];Object.entries(j||{}).forEach(([k,v])=>{if(str(v)&&str(v).length<=65&&miss.some(a=>a.nome===k)){p.specs=p.specs||{};p.specs[k]=str(v);add.push(k+': '+str(v));}});if(add.length)fixes.push('specifiche obbligatorie aggiunte dall\'AI ('+add.join(', ')+')');}catch(e){}}
   miss=miss.filter(a=>!has(a.nome));
   miss.filter(a=>MPNLIKE.test(a.nome)).forEach(a=>{p.specs=p.specs||{};p.specs[a.nome]='Non applicabile';});miss=miss.filter(a=>!has(a.nome));
+  if(miss.some(a=>/^marca$/i.test(a.nome))){p.specs=p.specs||{};p.specs.Marca='Senza marca';fixes.push('Marca «Senza marca»: nel file non c\'era, correggila se serve');miss=miss.filter(a=>!has(a.nome));}
   if(fixes.length)save(p);
   if(miss.length)throw {message:'Non l\'ho mandata: eBay chiede '+(miss.length===1?'una specifica obbligatoria che manca':'delle specifiche obbligatorie che mancano')+' ('+miss.map(a=>a.nome).join(', ')+'). Apri il prodotto, '+(miss.length===1?'scrivila':'scrivile')+' nella sezione Specifiche e riprova.',pf:1};
   return fixes;}
@@ -1871,7 +1875,7 @@ async function genProduct(p,mode){
     return false;
   }
 }
-let running=false,stopReq=false;
+let running=false,stopReq=false;const PREP={i:0,n:0,cur:''};
 $('#bPrep').onclick=async()=>{
   if(running)return;
   let todo=D.products.filter(p=>sel.has(p.id));
@@ -1879,9 +1883,9 @@ $('#bPrep').onclick=async()=>{
   if(!todo.length){pMsg('Tutti i prodotti hanno già la descrizione. Selezionane qualcuno se vuoi riscriverla.');return;}
   running=true;stopReq=false;$('#bStop').hidden=false;$('#bPrep').disabled=true;
   let ok=0,i=0;
-  for(const p of todo){if(stopReq)break;i++;pMsg('Scrivo '+i+' di '+todo.length+': «'+p.name.slice(0,50)+'»…');const r=await genProduct(p);if(r===true)ok++;if(r==='stop')break;}
-  running=false;$('#bStop').hidden=true;$('#bPrep').disabled=false;sel.clear();renderList();
-  if(ok)pMsg(plur(ok,'Pronta 1 inserzione','Pronte '+ok+' inserzioni')+' su '+todo.length+'. Controlla quelle «Da sistemare» e poi esporta per eBay.','ok');else if(!(toasts.get('p')&&toasts.get('p').el.classList.contains('bad')))pMsg('Non sono riuscito a scrivere le inserzioni. Riprova.','bad');
+  for(const p of todo){if(stopReq)break;i++;PREP.i=i;PREP.n=todo.length;PREP.cur=str(p.name).slice(0,50);pMsg('Scrivo '+i+' di '+todo.length+': «'+p.name.slice(0,50)+'»…');const r=await genProduct(p);if(r===true)ok++;if(r==='stop')break;}
+  running=false;$('#bStop').hidden=true;$('#bPrep').disabled=false;sel.clear();renderAll();
+  if(ok){const rd=todo.filter(p=>stateOf(p)==='pronta').length,fx=todo.filter(p=>stateOf(p)==='sistemare').length;pMsg('Scritte '+ok+' su '+todo.length+': '+(rd?plur(rd,'1 pronta da mettere online','N pronte da mettere online').replace('N',rd):'nessuna ancora pronta')+(fx?', '+plur(fx,'1 da sistemare','N da sistemare').replace('N',fx)+' (in Lavora vedi cosa manca)':'')+'.',rd?'ok':'');}else if(!(toasts.get('p')&&toasts.get('p').el.classList.contains('bad')))pMsg('Non sono riuscito a scrivere le inserzioni. Riprova.','bad');
 };
 $('#bStop').onclick=()=>{stopReq=true;pMsg('Mi fermo dopo il prodotto in corso.');};
 

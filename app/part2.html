@@ -1397,7 +1397,10 @@ function ebayMsg(m){m=str(m);const T=[
   const hit=T.find(([re])=>re.test(m));return hit?hit[1]+' (eBay: '+m.replace(/\s+/g,' ').slice(0,110)+(m.length>110?'…':'')+')':m;}
 /* controllo prima dell'invio: categoria e specifiche obbligatorie */
 const MPNLIKE=/^(mpn|numero di parte|codice produttore|ean|gtin|upc)$/i;
+const normTi=t=>str(t).toLowerCase().replace(/[^a-z0-9à-ù]+/g,' ').trim();
+function dupOnline(p){const e=str(p.ean).replace(/\D/g,''),t=normTi(p.title);return D.products.find(x=>x!==p&&x.ebayId&&((/^\d{8,14}$/.test(e)&&str(x.ean).replace(/\D/g,'')===e)||(t&&normTi(x.title)===t)));}
 async function preflight(p){const fixes=[];
+  {const d=dupOnline(p);if(d)throw {message:'Non l\'ho mandata: sembra un doppione dell\'inserzione già online «'+str(d.title).slice(0,60)+'» (n° '+d.ebayId+', '+(str(d.ean)&&str(d.ean).replace(/\D/g,'')===str(p.ean).replace(/\D/g,'')?'stesso EAN':'stesso titolo')+'). eBay non vuole due inserzioni uguali: aggiorna quella (quantità) oppure cambia titolo se è davvero un prodotto diverso.',pf:1};}
   if(!str(p.ebayCat)){try{const r=await bridge('cerca_categoria',{parole:str(p.title||p.name).slice(0,100)});const l=Array.isArray(r)?r:(r&&r.risultati)||[];if(l[0]&&l[0].id){p.ebayCat=String(l[0].id);fixes.push('categoria eBay «'+str(l[0].percorso||l[0].nome)+'»');}}catch(e){}}
   const cat=str(p.ebayCat||D.set.ebay.cat);if(!cat)return fixes;
   if(!aspCache[cat]){try{aspCache[cat]=await bridge('specifiche_categoria',{categoria_id:cat});}catch(e){aspCache[cat]=[];}}
@@ -1413,6 +1416,9 @@ async function preflight(p){const fixes=[];
   return fixes;}
 async function publishSet(ids){const list=D.products.filter(p=>ids.has(p.id));if(!list.length){pMsg('Nessuna inserzione scelta.','bad');return;}
   Object.assign(PUB,{n:list.length,i:0,ok:0,cur:'',errs:[],fixes:[],busy:true,done:false});showView('oggi');
+  {const seen=new Map();for(let j=0;j<list.length;j++){const p=list[j];if(p.ebayId)continue;const e=str(p.ean).replace(/\D/g,'');const ks=[normTi(p.title),/^\d{8,14}$/.test(e)?'ean:'+e:''].filter(Boolean);const f=ks.map(x=>seen.get(x)).find(Boolean);
+    if(f){PUB.errs.push({id:p.id,t:(p.title||p.name).slice(0,40),m:'Non l\'ho mandata: ha '+(ks[1]&&seen.get(ks[1])===f?'lo stesso EAN':'lo stesso titolo')+' di «'+str(f.title).slice(0,50)+'», che mando adesso. Se è un prodotto diverso cambia il titolo; se è lo stesso in un altro colore o formato, uniscili come varianti.'});list.splice(j,1);j--;continue;}
+    ks.forEach(x=>seen.set(x,p));}}
   let k=0,done=0,halt=false;
   const worker=async()=>{while(!halt&&k<list.length){const p=list[k++];PUB.i=done;PUB.cur=(p.title||p.name).slice(0,50);renderOggi();
     try{if(!p.ebayId){const fx=await preflight(p);if(fx.length)PUB.fixes.push({id:p.id,t:(p.title||p.name).slice(0,40),m:fx.join(' · ')});}await publishOne(p);PUB.ok++;}catch(e){PUB.errs.push({id:p.id,t:(p.title||p.name).slice(0,40),m:e&&e.pf?e.message:ebayMsg(mcpErr(e))});if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','capability_disabled'].includes(e.code))halt=true;}

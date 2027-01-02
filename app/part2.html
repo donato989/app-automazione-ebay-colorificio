@@ -238,7 +238,7 @@ async function publishOne(p,o){
   catch(e){const m=String(e&&e.message||'');if(!(e&&e.code==='server_unavailable')&&!/time.?out|timed|network|fetch|temporane|50[0234]|riprova/i.test(m))throw e;
     toast('Il collegamento con eBay si è interrotto: riprovo…','','pub1');await new Promise(z=>setTimeout(z,4000));r=await bridge('pubblica_inserzione',args);toast('Fatto al secondo tentativo.','ok','pub1');}
   await scVarianti(p,r);
-  p.published=true;if(r&&r.listingId)p.ebayId=String(r.listingId);if(r&&/^https:\/\/www\.ebay\.it\//.test(r.link||''))p.ebayLink=r.link;p.ebaySync=Date.now();save(p);return r;
+  p.published=true;p.pqDirty=false;p.ebayDirty=false;if(r&&r.listingId)p.ebayId=String(r.listingId);if(r&&/^https:\/\/www\.ebay\.it\//.test(r.link||''))p.ebayLink=r.link;p.ebaySync=Date.now();save(p);return r;
 }
 
 /* ---------- prezzi ---------- */
@@ -699,13 +699,13 @@ function importDialog(fname,rows){
         b.append(el('p','hint','Dopo l\'importazione li trovi nel Catalogo tra quelli «Da scrivere»: l\'AI può preparare titolo e descrizione.'));
       }}
     ],
-    finish:async()=>{const r=doImport(rows,map,update);D.set.impMaps=Object.assign({},D.set.impMaps);const ks=Object.keys(D.set.impMaps);if(ks.length>=20)delete D.set.impMaps[ks[0]];D.set.impMaps[mkey]=Object.assign({},map,{_upd:update});saveSet();closeModal();renderAll();pMsg(plur(r.added,'Importato 1 prodotto nuovo','Importati '+r.added+' prodotti nuovi')+(r.upd?', aggiornati '+r.upd:'')+(r.vars?', '+r.vars+' varianti':'')+(r.miss?', '+r.miss+' righe non abbinate':'')+'.','ok');}
+    finish:async()=>{const r=doImport(rows,map,update);D.set.impMaps=Object.assign({},D.set.impMaps);const ks=Object.keys(D.set.impMaps);if(ks.length>=20)delete D.set.impMaps[ks[0]];D.set.impMaps[mkey]=Object.assign({},map,{_upd:update});saveSet();closeModal();renderAll();pMsg(plur(r.added,'Importato 1 prodotto nuovo','Importati '+r.added+' prodotti nuovi')+(r.upd?', aggiornati '+r.upd:'')+(r.vars?', '+r.vars+' varianti':'')+(r.miss?', '+r.miss+' righe non abbinate':'')+'.'+(r.qOnline?' '+plur(r.qOnline,'1 prodotto online ha','N prodotti online hanno').replace('N',r.qOnline)+' una quantità nuova: mandala su eBay dalla barra arancione in Catalogo.':''),'ok');}
   });
 }
 function doImport(rows,map,update,dry){
   const sv=dry?()=>{}:save,P=dry?[]:D.products,names=[];
   const g=(row,k)=>map[k]?row[map[k]]:undefined;const used=new Set(Object.values(map).filter(Boolean));
-  let added=0,upd=0,vars=0,miss=0;const bySku=new Map(D.products.filter(p=>p.sku).map(p=>[p.sku.toLowerCase(),p]));D.products.forEach(p=>p.vars.forEach(v=>{if(v.sku&&!bySku.has(v.sku.toLowerCase()))bySku.set(v.sku.toLowerCase(),p);}));const parents=new Map();
+  let added=0,upd=0,vars=0,miss=0,qOnline=0;const bySku=new Map(D.products.filter(p=>p.sku).map(p=>[p.sku.toLowerCase(),p]));D.products.forEach(p=>p.vars.forEach(v=>{if(v.sku&&!bySku.has(v.sku.toLowerCase()))bySku.set(v.sku.toLowerCase(),p);}));const parents=new Map();
   const nt=t=>str(t).toLowerCase().replace(/[^a-z0-9à-ù]+/g,' ').trim();
   const byId=new Map(D.products.filter(p=>p.ebayId).map(p=>[p.ebayId,p])),byEan=new Map(D.products.filter(p=>/^\d{8,14}$/.test(str(p.ean))).map(p=>[str(p.ean),p])),byTit=new Map();D.products.forEach(p=>[p.title,p.name].forEach(t=>{const k=nt(t);if(k&&!byTit.has(k))byTit.set(k,p);}));
   rows.forEach(row=>{
@@ -724,12 +724,12 @@ function doImport(rows,map,update,dry){
     }
     const rid=str(g(row,'ebayId')).replace(/\D/g,''),rean=str(g(row,'ean')).replace(/\D/g,'');
     const ex=(sku&&bySku.get(sku.toLowerCase()))||(rid&&byId.get(rid))||(rean&&byEan.get(rean))||(update&&byTit.get(nt(g(row,'name'))))||null;
-    if(ex&&update){if(dry){upd++;return;}const q=pn(g(row,'qty')),c=pn(g(row,'cost')),pr=pn(g(row,'price'));if(q!=null&&!hasV(ex))ex.qty=q;if(c!=null)ex.cost=c;if(pr!=null&&!ex.ebayId)ex.price=pr;if(!ex.ean&&rean)ex.ean=rean;save(ex);upd++;return;}
+    if(ex&&update){if(dry){upd++;return;}const q=pn(g(row,'qty')),c=pn(g(row,'cost')),pr=pn(g(row,'price'));if(q!=null&&!hasV(ex)&&q!==ex.qty){ex.qty=q;if(ex.ebayId){ex.pqDirty=true;qOnline++;}}if(c!=null)ex.cost=c;if(pr!=null&&!ex.ebayId)ex.price=pr;if(!ex.ean&&rean)ex.ean=rean;save(ex);upd++;return;}
     if(update&&!str(g(row,'name'))&&!sku){miss++;return;}
     const p=Object.assign(blankP(),{sku,name:str(g(row,'name'))||sku||'Prodotto',brand:str(g(row,'brand')),type:str(g(row,'type')),size:str(g(row,'size')),color:str(g(row,'color')),ean:str(g(row,'ean')),qty:pn(g(row,'qty')),cost:pn(g(row,'cost')),price:pn(g(row,'price')),photo:str(g(row,'photo')),tds:str(g(row,'tds')),extra});
     P.push(p);names.push(p);if(sku)bySku.set(sku.toLowerCase(),p);sv(p);added++;
   });
-  return {added,upd,vars,miss,names};
+  return {added,upd,vars,miss,names,qOnline};
 }
 
 /* ---------- file di caricamento eBay (anche quello fatto con Jarvis) ---------- */

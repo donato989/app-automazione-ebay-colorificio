@@ -1829,7 +1829,8 @@ function prompt(p){
   const data={nome:p.name,codice:p.sku,marca:p.brand,tipo:p.type,formato:p.size,colore:p.color,ean:p.ean};
   Object.keys(data).forEach(k=>{if(!data[k])delete data[k];});Object.assign(data,p.extra||{});
   if(hasV(p))data.variante={nome:p.varName||'Colore',quanti:p.vars.length,valori:p.vars.slice(0,30).map(v=>v.label)};
-  return `Sei il copywriter eBay del Colorificio Top Color, che vende vernici, smalti, idropitture, spray, prodotti per carrozzeria, abrasivi, utensili e accessori. Prepara l'inserzione eBay.it in italiano per questo prodotto.
+  const curD=hasD(p)?stripTags(p.desc||p.htmlFull).slice(0,5000):'';if(curD){data.titolo_attuale=p.title;data.descrizione_attuale=curD;if(Object.keys(p.specs||{}).length)data.specifiche_attuali=p.specs;}
+  return `${curD?'QUESTA INSERZIONE ESISTE GIÀ'+(p.ebayId?' ED È ONLINE SU EBAY':'')+': migliorala. Prendi TUTTE le informazioni tecniche da «descrizione_attuale» e «specifiche_attuali» (dati, misure, resa, tempi, avvertenze, compatibilità) e non perderne nessuna; riorganizzale, correggi errori e ripetizioni, rendi il testo più chiaro e convincente. Non inventare dati nuovi e NON scrivere [DA VERIFICARE]: se un dato non c\'è, semplicemente non parlarne. Tieni il titolo attuale se è già buono, altrimenti miglioralo restando fedele al prodotto.\n\n':''}Sei il copywriter eBay del Colorificio Top Color, che vende vernici, smalti, idropitture, spray, prodotti per carrozzeria, abrasivi, utensili e accessori. Prepara l'inserzione eBay.it in italiano per questo prodotto.
 REGOLE
 - Titolo: massimo 80 caratteri, con marca, tipo di prodotto, formato, colore o codice colore e le parole che la gente cerca su eBay (es. "per legno", "esterno", "antiruggine"). Niente emoji, niente TUTTO MAIUSCOLO, niente parole ripetute, niente punteggiatura inutile.
 - Descrizione: SOLO il contenuto, in HTML semplice. Logo, menu, foto, titolo, pulsante scheda tecnica, spedizione, pagamento e contatti li aggiunge il modello del negozio: non ripeterli e non scrivere <html>, <head>, <style>, <img>, link o script.
@@ -1873,6 +1874,8 @@ async function genProduct(p,mode){
   if(!AI){pMsg('L\'AI non è disponibile in questa vista: apri la pagina da claude.ai.','bad');return false;}
   p.state='lavoro';renderAll();refreshEd(p);
   try{
+    if(p.ebayLegacy&&p.ebayId&&MCP&&!hasD(p)){try{await loadOnline(p);}catch(e){}}
+    const before=hasD(p)?{title:p.title,desc:p.desc,htmlFull:p.htmlFull,specs:Object.assign({},p.specs||{}),at:Date.now()}:null;
     const adapt=mode==='adatta';
     let j;
     if(adapt){const out=await aiText(promptAdapt(p));const i1=out.indexOf('===DATI==='),i2=out.indexOf('===HTML===');if(i2<0)throw {code:'vuota'};
@@ -1890,6 +1893,7 @@ async function genProduct(p,mode){
     if(!p.storeCat&&str(j.categoria_negozio)){const c=storeCats().find(x=>str(x.n).toLowerCase()===str(j.categoria_negozio).toLowerCase());if(c)p.storeCat=c.n;}
     p.specs=sp;p.missing=Array.isArray(j.mancanti)?j.mancanti.map(str).filter(Boolean).slice(0,8):[];
     if(D.set.autoPrice&&p.price==null){const s=suggested(p);if(s!=null)p.price=s;}
+    if(before)p.prevVer=before;
     p.state='';save(p);renderAll();refreshEd(p,true);return true;
   }catch(err){
     p.state='errore';save(p);renderAll();refreshEd(p);
@@ -1946,11 +1950,11 @@ function buildEd(){
   const upd=()=>{save(p);renderList();renderFlow();qcBox();priceBox();};
   /* stato e azioni */
   const s0=el('div','panel');const st=stateOf(p);const pill=el('span','pill '+st,SLABEL[st]);pill.id='edState';
-  const gen=el('button','btn primary',hasD(p)?'Riscrivi con l\'AI':'Scrivi con l\'AI');gen.type='button';gen.onclick=async()=>{gen.disabled=true;gen.textContent='Sto scrivendo…';const r=await genProduct(p);if(r!==true){gen.disabled=false;gen.textContent='Riprova';}};
+  const gen=el('button','btn primary',hasD(p)?(p.ebayId?'Migliora descrizione con l\'AI':'Riscrivi con l\'AI'):(p.ebayLegacy&&p.ebayId?'Migliora descrizione con l\'AI':'Scrivi con l\'AI'));if(p.ebayId)gen.title='L\'AI parte dalla descrizione attuale e la migliora senza perdere i dati tecnici. Poi la controlli e la mandi con «Aggiorna su eBay».';gen.type='button';gen.onclick=async()=>{gen.disabled=true;gen.textContent='Sto scrivendo…';const r=await genProduct(p);if(r!==true){gen.disabled=false;gen.textContent='Riprova';}};
   const pub=el('label','chk');const pc=document.createElement('input');pc.type='checkbox';pc.checked=p.published;pc.onchange=()=>{p.published=pc.checked;upd();refreshEd(p);};pub.append(pc,'Già pubblicata su eBay');
   const F=$('#edF');F.replaceChildren();const pvb=el('button','btn','Anteprima');pvb.type='button';pvb.onclick=()=>listingPreview(p);F.append(pvb);
   {const nx=nextToFix(p);if(nx){const nb=el('button','btn ghost','Prossimo da sistemare →');nb.type='button';nb.title=(nx.title||nx.name);nb.onclick=()=>{const k=nextToFix(p);if(k)openEd(k.id);else closeEd();};F.append(nb);}}F.append(el('span','sp'));
-  const r0=el('div','row');{const ph=photos(p)[0]||(hasV(p)&&fixUrl((p.vars.find(v=>/^https:/.test(fixUrl(v.photo)))||{}).photo));if(ph){const im=document.createElement('img');im.className='edthumb';im.src=ph;im.alt='';im.onerror=()=>im.remove();r0.append(im);}}r0.append(pill,el('span','grow'),gen);s0.append(r0);
+  const r0=el('div','row');{const ph=photos(p)[0]||(hasV(p)&&fixUrl((p.vars.find(v=>/^https:/.test(fixUrl(v.photo)))||{}).photo));if(ph){const im=document.createElement('img');im.className='edthumb';im.src=ph;im.alt='';im.onerror=()=>im.remove();r0.append(im);}}r0.append(pill,el('span','grow'));if(p.prevVer){const ub=el('button','btn ghost','↩ Torna alla versione di prima');ub.type='button';ub.title='Rimette titolo, descrizione e specifiche di prima della riscrittura con l\'AI ('+new Date(p.prevVer.at).toLocaleString('it-IT',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')';ub.onclick=()=>{const v=p.prevVer;p.title=v.title;p.desc=v.desc;p.htmlFull=v.htmlFull;p.specs=v.specs;delete p.prevVer;if(p.ebayLegacy)p.ebayDirty=str(p.htmlFull)!==str(p.onlineHtml)||p.title!==str(p.onlineTitle||p.title);save(p);renderAll();buildEd();toast('Rimessa la versione di prima.','ok','p');};r0.append(ub);}r0.append(gen);s0.append(r0);
   if(!MCP){const xb=el('button','btn primary','Metti online');xb.type='button';xb.onclick=()=>{sel.clear();sel.add(p.id);closeEd();$('#bExport').click();};F.append(xb);}
   if(MCP){const r1=el('div','row');const eb=el('button','btn primary',p.ebayId?'Aggiorna su eBay':'Pubblica su eBay');eb.type='button';const em=el('span','hint','');if(p.ebayLegacy)eb.textContent='Aggiorna su eBay';
     if(p.ebayLink||p.ebayId){const a=el('a','btn sm','Vedi su eBay ↗');a.href=p.ebayLink||('https://www.ebay.it/itm/'+p.ebayId);a.target='_blank';a.rel='noopener';r0.insertBefore(a,r0.children[1]);}

@@ -439,6 +439,7 @@ function renderList(){
   {const cc=$('#catCount');if(cc){cc.replaceChildren();if(vis.length!==D.products.length&&D.products.length){cc.append(el('span','cnt-f',vis.length+' di '+D.products.length));}else cc.textContent=plur(D.products.length,'1 prodotto',D.products.length+' prodotti');}}
   document.querySelectorAll('.lh .srt').forEach(b=>b.setAttribute('aria-pressed',UI.sort===b.dataset.s||(b.dataset.s==='prezzo_su'&&UI.sort==='prezzo_giu')));
   renderPend();
+  if(flowFilter==='scorte'&&vis.length){const rb=el('div','pend rb');const t=el('span');t.append(el('b','',plur(vis.length,'1 prodotto','N prodotti').replace('N',vis.length)),document.createTextNode(' sta'+(vis.length===1?'':'nno')+' finendo.'));const b=el('button','btn sm primary','Lista da riordinare');b.type='button';b.onclick=reorderList;rb.append(t,el('span','sp'),b);L.append(rb);}
   if(!D.products.length){
     const e=el('div','empty');const ill=document.createElement('div');ill.className='ill';ill.innerHTML='<svg viewBox="0 0 120 96" aria-hidden="true"><ellipse cx="60" cy="88" rx="40" ry="5" class="i-sh"/><path d="M28 30h64v48a8 8 0 0 1-8 8H36a8 8 0 0 1-8-8z" class="i-can"/><path d="M28 46h64v22H28z" class="i-lab"/><ellipse cx="60" cy="30" rx="32" ry="7" class="i-top"/><path d="M36 30c0 9 4 14 6 19 1 3 5 3 6 0 2-5 2-10 4-12 3-3 6 2 8 6 2 3 6 2 6-2 1-6 6-6 8-2l4 9c1 2 4 2 4-1V30" class="i-drip"/><path d="M30 24c6-14 54-14 60 0" class="i-h"/></svg>';e.append(ill,el('b','','Nessun prodotto ancora'),el('span','','Importa l\'Excel del gestionale, crea prodotti da una foto dell\'etichetta, oppure prova con un esempio.'));
     const b=el('button','btn','Carica 3 prodotti di esempio');b.type='button';b.onclick=loadSamples;e.append(b);L.append(e);
@@ -476,6 +477,25 @@ function renderPend(){const P=$('#pend');if(!P)return;const L=D.products.filter(
   if(!(L.length&&MCP)){const u=el('button','btn sm','Annulla la modifica');u.type='button';u.onclick=undoBulk;const x=el('button','btn sm ghost','Ok');x.type='button';x.onclick=()=>{lastBulk=null;renderPend();};P.append(t,el('span','sp'),u,x);return;}
   const go=el('button','btn sm primary','Manda su eBay');go.type='button';go.onclick=async()=>{go.disabled=true;v.disabled=true;lastBulk=null;const r=await runOnline(L,{qty:true,desc:'dirty'},x=>{go.textContent=x.replace(/: «.*$/,'');});pMsg(r,/Problemi/.test(r)?'bad':'ok');renderAll();};
   const parts=[t,el('span','sp')];if(lastBulk){const u=el('button','btn sm ghost','Annulla ultima modifica in blocco');u.type='button';u.onclick=undoBulk;parts.push(u);}parts.push(v,go);P.append(...parts);}
+/* lista da riordinare ai fornitori */
+function reorderList(){const lq=D.set.lowQty||2;const rows=[];
+  D.products.filter(lowStock).forEach(p=>{const who=(mfrOf(p)&&str(mfrOf(p).name))||str(p.brand)||'Senza marca';
+    if(hasV(p))p.vars.filter(v=>v.qty!=null&&v.qty<=lq).forEach(v=>rows.push({p,who,t:p.title||p.name,v:valsOf(p,v).join(' / '),sku:str(v.sku)||str(p.sku),q:v.qty,sold:(+p.ebaySold||0)}));
+    else rows.push({p,who,t:p.title||p.name,v:'',sku:str(p.sku),q:p.qty,sold:(+p.ebaySold||0)});});
+  const groups=new Map();rows.sort((a,b)=>b.sold-a.sold||a.q-b.q).forEach(r=>{if(!groups.has(r.who))groups.set(r.who,[]);groups.get(r.who).push(r);});
+  const G=[...groups.entries()].sort((a,b)=>a[0]==='Senza marca'?1:b[0]==='Senza marca'?-1:b[1].length-a[1].length);
+  const off=new Set();
+  openModal(box=>{box.append(el('h2','','Lista da riordinare'),el('p','hint',plur(rows.length,'1 articolo','' +rows.length+' articoli')+' con '+lq+' pezzi o meno, divisi per marca. In cima a ogni gruppo quelli che vendono di più. Togli la spunta a quelli che non vuoi riordinare.'));
+    const L=el('div','pick');G.forEach(([who,list])=>{const h=el('div','ro-h');const cp=el('button','btn sm','Copia');cp.type='button';cp.onclick=()=>copyTxt(txtOf([[who,list]]));h.append(el('b','',who+' · '+list.length),cp);L.append(h);
+      list.forEach(r=>{const k=r.p.id+'|'+r.v;const l=el('label','pk');const c=document.createElement('input');c.type='checkbox';c.checked=true;c.onchange=()=>{c.checked?off.delete(k):off.add(k);l.classList.toggle('done',!c.checked);};
+        const tx=el('span','pk-t');tx.append(el('b','',str(r.t)),el('small','',[r.v,r.sku?'SKU '+r.sku:'',r.sold?r.sold+' venduti':''].filter(Boolean).join(' · ')||' '));l.append(c,thumbOf(r.p),tx,el('span','pk-q ro-q'+(r.q<=0?' zero':''),r.q<=0?'finito':'ne '+(r.q===1?'resta 1':'restano '+r.q)));L.append(l);});});
+    box.append(L);
+    const on=()=>G.map(([w,l])=>[w,l.filter(r=>!off.has(r.p.id+'|'+r.v))]).filter(([,l])=>l.length);
+    function txtOf(gs){return gs.map(([w,l])=>w+'\n'+l.filter(r=>!off.has(r.p.id+'|'+r.v)).map(r=>'- '+r.t+(r.v?' — '+r.v:'')+(r.sku?' ['+r.sku+']':'')).join('\n')).join('\n\n');}
+    async function copyTxt(t){try{await navigator.clipboard.writeText(t);toast('Lista copiata: incollala nella mail o su WhatsApp.','ok','ro');}catch(e){toast('Copia non riuscita.','bad','ro');}}
+    const msg=el('p','msg');const r=el('div','row');const cp=el('button','btn primary','Copia tutta la lista');cp.type='button';cp.onclick=()=>copyTxt(txtOf(on()));
+    const xl=el('button','btn','Scarica Excel');xl.type='button';xl.onclick=async()=>{if(!window.XLSX)return;const aoa=[['Marca / fornitore','Articolo','Variante','SKU','Rimasti','Venduti su eBay','Da ordinare']];on().forEach(([w,l])=>l.forEach(x=>aoa.push([w,x.t,x.v,x.sku,x.q,x.sold||'',''])));const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Da riordinare');await saveFile('da-riordinare-'+dkey(new Date())+'.xlsx',new Uint8Array(XLSX.write(wb,{type:'array',bookType:'xlsx'})),msg);};
+    const no=el('button','btn','Chiudi');no.type='button';no.onclick=closeModal;r.append(cp,xl,no);box.append(r,msg);});}
 function updPrepBtn(){const n=[...sel].filter(id=>D.products.some(p=>p.id===id)).length;$('#bPrep').textContent=n?'Prepara con l\'AI ('+n+')':'Prepara con l\'AI';renderSelbar();}
 $('#more').onclick=()=>{page+=60;renderList();};
 $('#q').oninput=()=>{page=60;renderList();};
@@ -1632,6 +1652,7 @@ function renderChat(){
   const itemChip=(numero,titolo)=>{if(numero===lastItem)return;lastItem=numero;const p=D.products.find(x=>x.ebayId&&x.ebayId===str(numero));const it=el('div','chat-item');it.append(el('span','',str(titolo)||('Oggetto '+numero)));
     if(p){const ob=el('button','btn sm ghost','Apri prodotto');ob.type='button';ob.onclick=()=>openEd(p.id);it.append(ob);}else if(/^\d+$/.test(str(numero))){const a=el('a','','Vedi su eBay');a.href='https://www.ebay.it/itm/'+numero;a.target='_blank';a.rel='noopener';it.append(a);}body.append(it);};
   const th=MS.threads[c.da];
+  {const dg=MS.diag&&MS.diag[c.da];const v=dg&&str(dg.v).split('.').map(Number);if(v&&v.length>1&&(v[0]<1||(v[0]===1&&v[1]<21))){const w=el('p','hint');w.style.cssText='margin:0 0 8px;padding:6px 10px;border-radius:8px;background:rgba(201,133,0,.1);color:#8a5a00';w.textContent='Vedi solo una parte della cronologia: il ponte è alla '+dg.v+'. Carica il ponte 1.21 su Cloudflare e riapri la chat per vedere tutti i messaggi.';body.append(w);}}
   if(Array.isArray(th)&&th.length){
     const pendT=new Map(pend.map(q=>[normT(q.testo),q]));const titleOf=n=>{const q=c.qs.find(x=>x.numero===n);return q?q.titolo:(str(n)===str(c.num)?str(c.lastTitle):'');};
     th.forEach(m=>{if(m.numero)itemChip(m.numero,titleOf(m.numero)||str(m.oggetto).replace(/^.*relativo a\s*/i,'').replace(/\s*n°\s*\d+\s*$/,''));

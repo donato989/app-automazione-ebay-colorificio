@@ -194,7 +194,7 @@ async function bridge(tool,input){if(!MCP)throw {code:'capability_disabled',mess
 function ebayArgs(p){
   const e=D.set.ebay,m=mfrOf(p);
   const a={sku:p.sku||p.id,titolo:p.title,descrizione_html:htmlOf(p),categoria_id:String(p.ebayCat||e.cat),foto:photos(p),condizione:e.cond==='1500'?'NEW_OTHER':'NEW',specifiche:{}};
-  Object.keys(p.specs||{}).forEach(k=>{if(str(p.specs[k]))a.specifiche[k]=str(p.specs[k]);});
+  {const dl=hasV(p)?dimsOf(p).map(x=>x.toLowerCase()):[];Object.keys(p.specs||{}).forEach(k=>{if(str(p.specs[k])&&!dl.includes(k.toLowerCase()))a.specifiche[k]=str(p.specs[k]);});}
   if(p.brand)a.marca=p.brand;if(/^\d{8,14}$/.test(str(p.ean)))a.ean=str(p.ean);if(storeCatOf(p))a.categoria_negozio=storeCatOf(p).n;if(boArgs(p))a.proposte=boArgs(p);
   if(p.price!=null)a.prezzo=p.price;
   if(hasV(p)){const dd=dimsOf(p);if(dd.length>1)a.nomi_varianti=dd;else a.nome_variante=dd[0];a.varianti=p.vars.map((v,i)=>{const vv=valsOf(p,v);const o={valore:vv.join(' / '),aspetti:Object.fromEntries(dd.map((n,k)=>[n,vv[k]])),sku:str(v.sku)||(a.sku+'-'+(i+1)),quantita:v.qty||0};if(v.price!=null)o.prezzo=v.price;if(/^https:\/\//.test(str(v.photo)))o.foto=str(v.photo);if(/^\d{8,14}$/.test(str(v.ean)))o.ean=str(v.ean);return o;});}
@@ -219,7 +219,7 @@ async function publishOne(p,o){
     if(o.desc===true&&!hasD(p)){const r=await bridge('leggi_inserzione_ebay',{numero:p.ebayId});if(r&&str(r.descrizione_html)){scFromEbay(p,r);p.htmlFull=str(r.descrizione_html);p.onlineHtml=p.htmlFull;p.onlineTitle=str(r.titolo);p.desc='';if(!p.title&&str(r.titolo))p.title=str(r.titolo);if(r.specifiche&&!Object.keys(p.specs||{}).length)p.specs=Object.assign({},r.specifiche);}}
     const wantDesc=(o.desc===true||(o.desc==='dirty'&&p.ebayDirty))&&hasD(p);const wantBo=(o.desc===true||p.ebayDirty)&&!!boArgs(p);
     if(wantDesc||wantBo){const a={numero:p.ebayId};
-      if(wantDesc){if(p.title.length>80)throw {message:'Il titolo supera 80 caratteri.'};a.titolo=p.title;a.descrizione_html=htmlOf(p);const sc=storeCatOf(p);if(sc&&/^\d+$/.test(str(sc.id)))a.categoria_negozio_id=str(sc.id);const sp={};Object.keys(p.specs||{}).forEach(k=>{if(str(p.specs[k])&&!(hasV(p)&&dimsOf(p).includes(k)))sp[k]=str(p.specs[k]);});if(Object.keys(sp).length)a.specifiche=sp;}
+      if(wantDesc){if(p.title.length>80)throw {message:'Il titolo supera 80 caratteri.'};a.titolo=p.title;a.descrizione_html=htmlOf(p);const sc=storeCatOf(p);if(sc&&/^\d+$/.test(str(sc.id)))a.categoria_negozio_id=str(sc.id);const sp={};Object.keys(p.specs||{}).forEach(k=>{if(str(p.specs[k])&&!(hasV(p)&&dimsOf(p).some(d=>d.toLowerCase()===k.toLowerCase())))sp[k]=str(p.specs[k]);});if(Object.keys(sp).length)a.specifiche=sp;}
       if(wantBo)a.proposte=boArgs(p);
       await bridge('riscrivi_inserzione_esistente',a);p.ebayDirty=false;save(p);}
     if(o.qty){
@@ -727,7 +727,7 @@ function doImport(rows,map,update,dry){
       const ex=p.vars.find(v=>(sku&&v.sku===sku)||v.label===lab);
       const vo={label:lab,sku,qty:pn(g(row,'qty')),price:pn(g(row,'price')),photo:str(g(row,'photo')).split('|')[0]||''};{const ve=str(g(row,'ean')).replace(/\D/g,'');if(/^\d{8,14}$/.test(ve))vo.ean=ve;}
       if(ex){if(!dry&&p.ebayId&&vo.qty!=null&&vo.qty!==ex.qty){p.pqDirty=true;qOnline++;}Object.assign(ex,vo);}else{p.vars.push(vo);vars++;}
-      if(!p.varName||p.varName==='Colore'){p.varName=map.variant?map.variant:(map.color&&g(row,'color')?'Colore':'Formato');}
+      if(!p.varName||p.varName==='Colore'){{const vn=str(map.variant).trim();p.varName=vn?(vn===vn.toUpperCase()?vn.charAt(0)+vn.slice(1).toLowerCase():vn).slice(0,40):(map.color&&g(row,'color')?'Colore':'Formato');}}
       sv(p);return;
     }
     const rid=str(g(row,'ebayId')).replace(/\D/g,''),rean=str(g(row,'ean')).replace(/\D/g,'');
@@ -1391,6 +1391,7 @@ function ebayMsg(m){m=str(m);const T=[
   [/price|prezzo/i,'Prezzo non accettato da eBay: controlla il prezzo (e quello delle varianti).'],
   [/quantit/i,'Quantità non accettata: controlla la quantità disponibile.'],
   [/location|sede/i,'Manca la sede di spedizione: Impostazioni › eBay.']];
+  {const k=m.match(/item specific[s]?\s+«?"?([A-Za-zÀ-ù0-9 \/()-]{2,40}?)"?»?\s+(is|are)\s+(missing|required)/i)||m.match(/(?:specifica|aspetto)\s+«?"?([A-Za-zÀ-ù0-9 \/()-]{2,40}?)"?»?\s+(?:è\s+)?(?:mancante|obbligatori)/i);if(k)return 'Manca la specifica obbligatoria «'+k[1].trim()+'»: apri il prodotto, scrivila nella sezione Specifiche e riprova. (eBay: '+m.replace(/\s+/g,' ').slice(0,110)+')';}
   const hit=T.find(([re])=>re.test(m));return hit?hit[1]+' (eBay: '+m.replace(/\s+/g,' ').slice(0,110)+(m.length>110?'…':'')+')':m;}
 /* controllo prima dell'invio: categoria e specifiche obbligatorie */
 const MPNLIKE=/^(mpn|numero di parte|codice produttore|ean|gtin|upc)$/i;
@@ -1823,7 +1824,7 @@ REGOLE
 - Usa solo i dati forniti. Non inventare resa, tempi di essiccazione, certificazioni, compatibilità o quantità. Se manca un dato importante per questo tipo di prodotto scrivi [DA VERIFICARE: cosa manca] nella descrizione.
 - Non indicare prezzi né disponibilità.
 - Specifiche dell'oggetto eBay: compila solo quelle ricavabili dai dati, con valori brevi. Chiavi possibili: Marca, Tipo, Colore, Volume, Finitura, Superficie consigliata, Ambiente (Interno/Esterno), Base (Acqua/Solvente), Prodotto. Per Volume usa il formato eBay come "750 ml" o "2,5 l".
-${str(D.set.notes)?'- Indicazioni del negozio valide per tutte le inserzioni: '+str(D.set.notes)+'\n':''}${str(p.note)?'- Indicazioni per questa inserzione: '+str(p.note)+'\n':''}
+${hasV(p)?'- IMPORTANTE: questa inserzione ha più varianti di «'+(p.varName||'Colore')+'» ('+p.vars.length+'). Nel titolo NON mettere un singolo valore di variante (es. un solo colore): scrivi invece che sono disponibili più '+(p.varName||'colori').toLowerCase()+' (es. "vari colori", "'+p.vars.length+' colori"). Nelle specifiche NON mettere «'+dimsOf(p).join('», «')+'»: sono già le varianti.\n':''}${str(D.set.notes)?'- Indicazioni del negozio valide per tutte le inserzioni: '+str(D.set.notes)+'\n':''}${str(p.note)?'- Indicazioni per questa inserzione: '+str(p.note)+'\n':''}
 DATI DEL PRODOTTO:
 ${JSON.stringify(data)}
 
@@ -1871,6 +1872,7 @@ async function genProduct(p,mode){
     if(p.ebayLegacy)p.ebayDirty=true;
     const sp={};if(j.specifiche&&typeof j.specifiche==='object')Object.keys(j.specifiche).slice(0,15).forEach(k=>{const v=str(j.specifiche[k]);if(v&&k.length<40)sp[k.trim()]=v.slice(0,65);});
     if(p.brand&&!sp.Marca)sp.Marca=p.brand;
+    if(hasV(p)){const dl=dimsOf(p).map(x=>x.toLowerCase());Object.keys(sp).forEach(k=>{if(dl.includes(k.toLowerCase()))delete sp[k];});}
     if(!p.storeCat&&str(j.categoria_negozio)){const c=storeCats().find(x=>str(x.n).toLowerCase()===str(j.categoria_negozio).toLowerCase());if(c)p.storeCat=c.n;}
     p.specs=sp;p.missing=Array.isArray(j.mancanti)?j.mancanti.map(str).filter(Boolean).slice(0,8):[];
     if(D.set.autoPrice&&p.price==null){const s=suggested(p);if(s!=null)p.price=s;}
@@ -1935,9 +1937,9 @@ function buildEd(){
   if(!MCP){const xb=el('button','btn primary','Metti online');xb.type='button';xb.onclick=()=>{sel.clear();sel.add(p.id);closeEd();$('#bExport').click();};F.append(xb);}
   if(MCP){const r1=el('div','row');const eb=el('button','btn primary',p.ebayId?'Aggiorna su eBay':'Pubblica su eBay');eb.type='button';const em=el('span','hint','');if(p.ebayLegacy)eb.textContent='Aggiorna su eBay';
     if(p.ebayLink||p.ebayId){const a=el('a','btn sm','Vedi su eBay ↗');a.href=p.ebayLink||('https://www.ebay.it/itm/'+p.ebayId);a.target='_blank';a.rel='noopener';r0.insertBefore(a,r0.children[1]);}
-    eb.onclick=()=>{if(!p.ebayLegacy&&qc(p).some(x=>x.l==='e')){em.textContent='Prima sistema i problemi segnati qui sotto.';return;}
+    eb.onclick=()=>{if(!p.ebayLegacy&&qc(p).some(x=>x.l==='e')){em.textContent='Prima sistema i problemi segnati in cima alla scheda.';return;}
       listingPreview(p,async(btn,msg)=>{btn.disabled=true;btn.textContent='Invio a eBay…';
-        try{await publishOne(p);closePreview();renderAll();buildEd();}catch(e){btn.disabled=false;btn.textContent='Riprova';msg.className='msg bad';msg.textContent='eBay ha risposto: '+mcpErr(e);}});};
+        try{let fx=[];const was=!!p.ebayId;if(!p.ebayId){btn.textContent='Controllo categoria e specifiche…';fx=await preflight(p);btn.textContent='Invio a eBay…';}await publishOne(p);closePreview();renderAll();buildEd();toast((was?'Aggiornata su eBay.':'Inserzione online.')+(fx.length?' Sistemato da solo: '+fx.join(' · '):''),'ok','p');}catch(e){btn.disabled=false;btn.textContent='Riprova';msg.className='msg bad';msg.textContent=e&&e.pf?e.message:'eBay ha risposto: '+ebayMsg(mcpErr(e));}});};
     F.append(eb);r1.append(em);s0.append(r1);
     if(p.ebayLegacy&&p.ebayId){const r2=el('div','row');const rb=el('button','btn sm','Ricarica da eBay');rb.type='button';const rm=el('span','hint',p.ebayDirty?'Titolo o descrizione modificati: «Aggiorna su eBay» li manderà online.':'');
       rb.onclick=async()=>{rb.disabled=true;rm.textContent='Leggo l\'inserzione…';try{const r=await bridge('leggi_inserzione_ebay',{numero:p.ebayId});
@@ -2209,7 +2211,7 @@ async function importShop(auto){
         else if(!p.pqDirty){p.qty=it.disponibili;if(it.prezzo!=null)p.price=it.prezzo;}
         save(p);isNew?added++:upd++;});
       pg++;}while(pg<=tot&&pg<=25);
-    D.set.lastShopSync=Date.now();saveSet();renderAll();(auto&&!failed.length?(t,k)=>toast(t,k,'p'):pMsg)((auto?'Catalogo riallineato con eBay: ':'Dal negozio eBay: ')+plur(added,'1 inserzione nuova',added+' inserzioni nuove')+' nell\'elenco, '+plur(upd,'1 aggiornata',upd+' aggiornate')+' con quantità e prezzi attuali.'+(failed.length?' Non sono riuscito a leggere '+plur(failed.length,'la pagina '+failed[0],'le pagine '+failed.join(', '))+' ('+lastErr+'): riprova più tardi.':''),failed.length?'bad':'ok');
+    D.set.lastShopSync=Date.now();saveSet();renderAll();if(auto&&!failed.length&&!added){}else(auto&&!failed.length?(t,k)=>toast(t,k,'p'):pMsg)((auto?'Catalogo riallineato con eBay: ':'Dal negozio eBay: ')+plur(added,'1 inserzione nuova',added+' inserzioni nuove')+' nell\'elenco, '+plur(upd,'1 aggiornata',upd+' aggiornate')+' con quantità e prezzi attuali.'+(failed.length?' Non sono riuscito a leggere '+plur(failed.length,'la pagina '+failed[0],'le pagine '+failed.join(', '))+' ('+lastErr+'): riprova più tardi.':''),failed.length?'bad':'ok');
   }catch(e){if(!auto)pMsg(mcpErr(e),'bad');}
   btn.disabled=false;shopBusy=false;renderSyncInfo();
 }

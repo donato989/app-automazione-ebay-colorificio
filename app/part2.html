@@ -1880,7 +1880,7 @@ async function genProduct(p,mode){
       const h=takeHtml(out.slice(i2+10));if(h.length<200)throw {code:'vuota'};j.html_completo=unpackHtml(h,packHtml(tpl()).st);}
     else j=await AI.json(prompt(p),{modelTier:'default',cache:false});
     if(!j||typeof j!=='object'||!str(j.titolo)||!str(adapt?j.html_completo:j.descrizione_html))throw {code:'invalid_json'};
-    p.title=str(j.titolo).replace(/^["«]|["»]$/g,'');
+    p.title=str(j.titolo).replace(/^["«]|["»]$/g,'').replace(/\s+/g,' ').trim();if(p.title.length>80){let t=p.title.slice(0,81);t=t.slice(0,t.lastIndexOf(' ')>50?t.lastIndexOf(' '):80);p.title=t.replace(/[\s,;:\-–·|]+$/,'');}
     if(adapt){p.htmlFull=cleanHtml(j.html_completo);p.desc='';}
     else{p.desc=cleanHtml(j.descrizione_html).replace(/<style[\s\S]*?<\/style>/gi,'').replace(/<\/?(html|head|body|meta)\b[^>]*>/gi,'');p.htmlFull='';}
     if(p.ebayLegacy)p.ebayDirty=true;

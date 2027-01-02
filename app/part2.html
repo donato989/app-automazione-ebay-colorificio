@@ -1413,8 +1413,11 @@ async function preflight(p){const fixes=[];
   return fixes;}
 async function publishSet(ids){const list=D.products.filter(p=>ids.has(p.id));if(!list.length){pMsg('Nessuna inserzione scelta.','bad');return;}
   Object.assign(PUB,{n:list.length,i:0,ok:0,cur:'',errs:[],fixes:[],busy:true,done:false});showView('oggi');
-  for(let i=0;i<list.length;i++){const p=list[i];PUB.i=i;PUB.cur=(p.title||p.name).slice(0,50);renderOggi();
-    try{if(!p.ebayId){const fx=await preflight(p);if(fx.length)PUB.fixes.push({id:p.id,t:(p.title||p.name).slice(0,40),m:fx.join(' · ')});}await publishOne(p);PUB.ok++;}catch(e){PUB.errs.push({id:p.id,t:(p.title||p.name).slice(0,40),m:e&&e.pf?e.message:ebayMsg(mcpErr(e))});if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','capability_disabled'].includes(e.code))break;}}
+  let k=0,done=0,halt=false;
+  const worker=async()=>{while(!halt&&k<list.length){const p=list[k++];PUB.i=done;PUB.cur=(p.title||p.name).slice(0,50);renderOggi();
+    try{if(!p.ebayId){const fx=await preflight(p);if(fx.length)PUB.fixes.push({id:p.id,t:(p.title||p.name).slice(0,40),m:fx.join(' · ')});}await publishOne(p);PUB.ok++;}catch(e){PUB.errs.push({id:p.id,t:(p.title||p.name).slice(0,40),m:e&&e.pf?e.message:ebayMsg(mcpErr(e))});if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','capability_disabled'].includes(e.code))halt=true;}
+    done++;PUB.i=Math.min(done,list.length-1);renderOggi();}};
+  await Promise.all(Array.from({length:Math.min(3,list.length)},worker));
   PUB.busy=false;PUB.done=true;renderAll();renderOggi();
   pMsg(plur(PUB.ok,'Online 1 inserzione','Online '+PUB.ok+' inserzioni')+' su '+PUB.n+'.'+(PUB.errs.length?' Problemi: '+PUB.errs.slice(0,2).map(e=>e.t+': '+e.m).join(' · '):''),PUB.errs.length?'bad':'ok');}
 function renderSteps(){
@@ -1577,8 +1580,11 @@ function improveWizard(){
 let onStop=false;
 async function runOnline(list,opt,progress){
   let ok=0,i=0;const errs=[];onStop=false;
-  for(const p of list){if(onStop)break;i++;progress&&progress('Aggiorno su eBay '+i+' di '+list.length+': «'+(p.title||p.name).slice(0,40)+'»…');
-    try{await publishOne(p,opt);ok++;}catch(e){errs.push((p.title||p.name).slice(0,40)+': '+mcpErr(e));if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','capability_disabled'].includes(e.code))break;}}
+  let k=0,halt=false;
+  const worker=async()=>{while(!onStop&&!halt&&k<list.length){const p=list[k++];
+    try{await publishOne(p,opt);ok++;}catch(e){errs.push((p.title||p.name).slice(0,40)+': '+ebayMsg(mcpErr(e)));if(e&&['server_not_connected','needs_reauth','not_in_manifest','approval_required','consent_required','capability_disabled'].includes(e.code))halt=true;}
+    i++;progress&&progress('Aggiorno su eBay '+i+' di '+list.length+': «'+(p.title||p.name).slice(0,40)+'»…');}};
+  await Promise.all(Array.from({length:Math.min(3,list.length)},worker));
   renderAll();return plur(ok,'Aggiornata su eBay 1 inserzione','Aggiornate su eBay '+ok+' inserzioni')+' su '+list.length+'.'+(errs.length?' Problemi: '+errs.slice(0,5).join(' · ')+(errs.length>5?' …':''):'');
 }
 $('#bBulk').onclick=()=>{
